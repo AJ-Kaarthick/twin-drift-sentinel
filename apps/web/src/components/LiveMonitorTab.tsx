@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from "lucide-react";
 
 import { useSentinelStore } from "../store/useSentinelStore";
+import { DriftStatusGauge } from "./DriftStatusGauge";
 import { DriftStreamChart } from "./DriftStreamChart";
 import { SomTopologyHeatmap } from "./SomTopologyHeatmap";
 
@@ -126,51 +127,60 @@ export function LiveMonitorTab() {
         </div>
       </div>
 
-      {/* Live Event & Alert Feed */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Live Event & Alert Feed
-          </h2>
-          <span className="font-mono text-[11px] text-slate-500">
-            {feedEvents.length} recent events
-          </span>
+      {/* Drift Status Gauge & Live Event Feed */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="xl:col-span-4">
+          <DriftStatusGauge
+            detector={detector}
+            lastTick={lastTick}
+            driftEvents={driftEvents}
+          />
         </div>
-        {feedEvents.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-500">
-            Press <span className="font-medium text-slate-300">Start</span> to stream UNSW-NB15
-            batches and inspect live drift triggers and flagged flows.
-          </p>
-        ) : (
-          <div className="max-h-56 divide-y divide-slate-800/80 overflow-y-auto pr-1">
-            {feedEvents.map((ev) => (
-              <div key={ev.id} className="flex items-start gap-3 py-2 text-xs">
-                <div className="mt-0.5 shrink-0">
-                  {ev.kind === "drift" ? (
-                    <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
-                  ) : ev.kind === "model" ? (
-                    <Info className="h-3.5 w-3.5 text-cyan-400" />
-                  ) : (
-                    <ShieldAlert
-                      className={`h-3.5 w-3.5 ${
-                        ev.severity === "critical" ? "text-rose-400" : "text-amber-400"
-                      }`}
-                    />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-slate-200">{ev.title}</span>
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
-                      tick {ev.tick}
-                    </span>
-                  </div>
-                  <p className="truncate font-mono text-[11px] text-slate-400">{ev.detail}</p>
-                </div>
-              </div>
-            ))}
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 xl:col-span-8">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Live Event & Alert Feed
+            </h2>
+            <span className="font-mono text-[11px] text-slate-500">
+              {feedEvents.length} recent events
+            </span>
           </div>
-        )}
+          {feedEvents.length === 0 ? (
+            <p className="py-10 text-center text-xs text-slate-500">
+              Press <span className="font-medium text-slate-300">Start</span> to stream UNSW-NB15
+              batches and inspect live drift triggers and flagged flows.
+            </p>
+          ) : (
+            <div className="max-h-56 divide-y divide-slate-800/80 overflow-y-auto pr-1">
+              {feedEvents.map((ev) => (
+                <div key={ev.id} className="flex items-start gap-3 py-2 text-xs">
+                  <div className="mt-0.5 shrink-0">
+                    {ev.kind === "drift" ? (
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />
+                    ) : ev.kind === "model" ? (
+                      <Info className="h-3.5 w-3.5 text-cyan-400" />
+                    ) : (
+                      <ShieldAlert
+                        className={`h-3.5 w-3.5 ${
+                          ev.severity === "critical" ? "text-rose-400" : "text-amber-400"
+                        }`}
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-slate-200">{ev.title}</span>
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
+                        tick {ev.tick}
+                      </span>
+                    </div>
+                    <p className="truncate font-mono text-[11px] text-slate-400">{ev.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -45,33 +45,62 @@ export function TriageQueueTab() {
     void fetchQueue();
   }, [fetchQueue]);
 
-  const handleVerdict = async (itemId: string, label: TriageLabelRequest["label"]) => {
-    setSubmittingId(itemId);
-    setError(null);
-    try {
-      const res = await sentinelApi.submitTriageLabel(itemId, { label });
-      applyModelUpdated({
-        item_id: res.item_id,
-        label: res.label,
-        rf_version: res.rf_version,
-        rf_active: res.rf_active,
-        labeled_count: res.labeled_count,
-        fpr_before: res.fpr_before,
-        fpr_after: res.fpr_after,
-        blend_weight: res.rf_active ? Math.min(0.65, res.labeled_count / 40) : 0,
-      });
-      await fetchQueue();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        removePendingTriageItem(itemId);
-        setError(`Item ${itemId} is no longer in the queue (already labeled or expired).`);
-      } else {
-        setError(err instanceof ApiError ? err.detail : "Failed to submit verdict.");
+  const handleVerdict = useCallback(
+    async (itemId: string, label: TriageLabelRequest["label"]) => {
+      setSubmittingId(itemId);
+      setError(null);
+      try {
+        const res = await sentinelApi.submitTriageLabel(itemId, { label });
+        applyModelUpdated({
+          item_id: res.item_id,
+          label: res.label,
+          rf_version: res.rf_version,
+          rf_active: res.rf_active,
+          labeled_count: res.labeled_count,
+          fpr_before: res.fpr_before,
+          fpr_after: res.fpr_after,
+          blend_weight: res.rf_active ? Math.min(0.65, res.labeled_count / 40) : 0,
+        });
+        await fetchQueue();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          removePendingTriageItem(itemId);
+          setError(`Item ${itemId} is no longer in the queue (already labeled or expired).`);
+        } else {
+          setError(err instanceof ApiError ? err.detail : "Failed to submit verdict.");
+        }
+      } finally {
+        setSubmittingId(null);
       }
-    } finally {
-      setSubmittingId(null);
-    }
-  };
+    },
+    [applyModelUpdated, fetchQueue, removePendingTriageItem],
+  );
+
+  // Analyst keyboard shortcuts: [A] Confirm Attack, [N] Mark Normal on top pending card.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      const topItem = pending[0];
+      if (!topItem || submittingId !== null) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "a") {
+        event.preventDefault();
+        void handleVerdict(topItem.id, "attack");
+      } else if (key === "n") {
+        event.preventDefault();
+        void handleVerdict(topItem.id, "normal");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pending, submittingId, handleVerdict]);
 
   return (
     <div className="space-y-4">
@@ -158,7 +187,8 @@ export function TriageQueueTab() {
             </div>
           ) : (
             <div className="space-y-3">
-              {pending.map((item) => {
+              {pending.map((item, idx) => {
+                const isTop = idx === 0;
                 const maxDev = Math.max(
                   0.1,
                   ...item.top_deviations.map((d) => Math.abs(d.residual)),
@@ -218,6 +248,11 @@ export function TriageQueueTab() {
                         >
                           <ShieldAlert className="h-3.5 w-3.5" />
                           Confirm Attack
+                          {isTop && (
+                            <kbd className="rounded border border-rose-400/40 bg-rose-950/70 px-1 py-0.2 font-mono text-[10px] text-rose-300">
+                              A
+                            </kbd>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -227,6 +262,11 @@ export function TriageQueueTab() {
                         >
                           <CheckCircle className="h-3.5 w-3.5" />
                           Mark Normal
+                          {isTop && (
+                            <kbd className="rounded border border-emerald-400/40 bg-emerald-950/70 px-1 py-0.2 font-mono text-[10px] text-emerald-300">
+                              N
+                            </kbd>
+                          )}
                         </button>
                       </div>
                     </div>

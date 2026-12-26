@@ -91,3 +91,19 @@
 - `cd apps/web && npx tsc --noEmit`: **0 errors**.
 - `cd apps/web && npm test -- --run`: **3 test files, 6 tests passed in 2.47s**.
 - `cd apps/web && npm run build`: **built in 6.48s** (`index.js` 48.68 kB, `vendor.js` 150.59 kB, `echarts.js` 564.01 kB, `index.css` 30.68 kB).
+
+## Phase 5 — Final Audit, UI Polish, Documentation & CI
+
+### Completed
+- **UI Polish (`apps/web/`)**:
+  - Fixed Tab 1 legend collision in `DriftStreamChart.tsx` (centered legend above plot, `grid.top: 52`, `nameGap: 12`, right axis label `Residual`).
+  - Registered `GaugeChart` in `src/lib/echarts.ts` and added `DriftStatusGauge.tsx` on Tab 1 showing live drift index (0–100%), emerald/amber/rose zones, active detector, and cooldown state.
+  - Added full-width `FprTrajectoryChart` in `BenchmarksTab.tsx` rendering `fpr_trajectory` across `isolation_forest`, `static_dbscan`, and `hybrid_active_1pct` with dashed `markLine` at `drift_injection_tick`.
+  - Added `A` (`Confirm Attack`) and `N` (`Mark Normal`) keyboard shortcuts (ignoring form inputs) and `[A]` / `[N]` keycap hints on the top pending card in `TriageQueueTab.tsx`.
+  - Added `apps/web/public/favicon.svg` linked in `index.html`.
+  - Expanded Vitest coverage for `A`/`N` shortcuts and `FprTrajectoryChart` rendering.
+- **Backend Hygiene (`apps/api/`)**:
+  - Set `asyncio_default_fixture_loop_scope = "function"` and targeted Starlette/httpx `filterwarnings` in `apps/api/pyproject.toml` so `pytest` finishes with 0 warnings.
+  - Verified field-by-field parity between `apps/api/src/schemas/` and `apps/web/src/types/api.ts`.
+- **Docs & CI**:
+  - Created `docs/ARCHITECTURE.md`, recruiter-ready `README.md` (with verbatim UNSW-NB15 benchmark tables), `CHANGELOG.md` (`v1.0.0`), `docs/screenshots/.gitkeep`, and `.github/workflows/ci.yml`.

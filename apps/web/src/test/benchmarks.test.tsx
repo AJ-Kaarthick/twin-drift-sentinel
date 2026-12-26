@@ -123,6 +123,7 @@ describe("BenchmarksTab", () => {
     render(<BenchmarksTab />);
 
     expect(await screen.findByText(/bench-test-run/)).toBeInTheDocument();
+    expect(screen.getByText(/Rolling False Positive Rate \(FPR\) Trajectory/i)).toBeInTheDocument();
     expect(screen.getByText("hybrid_active_1pct")).toBeInTheDocument();
     expect(screen.getByText("isolation_forest")).toBeInTheDocument();
 

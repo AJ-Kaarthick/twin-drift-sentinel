@@ -162,6 +162,117 @@ function BudgetAblationChart({ summary }: { summary: BenchmarkSummaryResponse })
   return <div ref={ref} className="h-[270px] w-full" />;
 }
 
+function FprTrajectoryChart({ summary }: { summary: BenchmarkSummaryResponse }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<ECharts | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const chart = echarts.init(el, undefined, { renderer: "canvas" });
+    chartRef.current = chart;
+    const onResize = () => chart.resize();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      chart.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const pts = summary.fpr_trajectory;
+    const ticks = pts.map((p) => String(p.tick ?? 0));
+    const driftTick = summary.dataset_profile.drift_injection_tick;
+    // Pick nearest sampled tick label so category markLine renders reliably.
+    const driftLabel =
+      pts.length > 0
+        ? String(
+            pts.reduce((best, cur) =>
+              Math.abs((cur.tick ?? 0) - driftTick) < Math.abs((best.tick ?? 0) - driftTick)
+                ? cur
+                : best,
+            ).tick ?? driftTick,
+          )
+        : String(driftTick);
+
+    chart.setOption({
+      animation: false,
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "#0f172a",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 11, fontFamily: "monospace" },
+      },
+      legend: { top: 0, left: "center", textStyle: { color: "#94a3b8", fontSize: 11 } },
+      grid: { left: 48, right: 24, top: 44, bottom: 32 },
+      xAxis: {
+        type: "category",
+        data: ticks,
+        boundaryGap: false,
+        axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+        axisLine: { lineStyle: { color: "#334155" } },
+      },
+      yAxis: {
+        type: "value",
+        name: "FPR",
+        min: 0,
+        nameGap: 12,
+        nameTextStyle: { color: "#64748b", fontSize: 10 },
+        axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+        splitLine: { lineStyle: { color: "#1e293b" } },
+      },
+      series: [
+        {
+          name: "isolation_forest",
+          type: "line",
+          showSymbol: false,
+          data: pts.map((p) => p.isolation_forest ?? 0),
+          lineStyle: { color: "#f59e0b", width: 1.8 },
+          markLine: {
+            symbol: ["none", "none"],
+            silent: true,
+            data: [
+              {
+                xAxis: driftLabel,
+                lineStyle: { color: "#f43f5e", type: "dashed", width: 1.5 },
+                label: {
+                  show: true,
+                  formatter: `Drift t${driftTick}`,
+                  color: "#fda4af",
+                  fontSize: 10,
+                  backgroundColor: "#4c0519",
+                  padding: [2, 5],
+                  borderRadius: 2,
+                },
+              },
+            ],
+          },
+        },
+        {
+          name: "static_dbscan",
+          type: "line",
+          showSymbol: false,
+          data: pts.map((p) => p.static_dbscan ?? 0),
+          lineStyle: { color: "#a78bfa", width: 1.8, type: "dotted" },
+        },
+        {
+          name: "hybrid_active_1pct",
+          type: "line",
+          showSymbol: false,
+          data: pts.map((p) => p.hybrid_active_1pct ?? 0),
+          lineStyle: { color: "#22d3ee", width: 2.2 },
+          areaStyle: { color: "rgba(34, 211, 238, 0.08)" },
+        },
+      ],
+    });
+  }, [summary]);
+
+  return <div ref={ref} className="h-[260px] w-full" />;
+}
+
 export function BenchmarksTab() {
   const [summary, setSummary] = useState<BenchmarkSummaryResponse | null>(null);
   const [status, setStatus] = useState<BenchmarkRunStatusResponse | null>(null);
@@ -296,6 +407,25 @@ export function BenchmarksTab() {
               </h3>
               <BudgetAblationChart summary={summary} />
             </div>
+          </div>
+
+          {/* Rolling FPR Trajectory Chart */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+                  Rolling False Positive Rate (FPR) Trajectory
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Post-drift spike and recovery comparison across static baselines and 1% active
+                  hybrid (load_surge at tick {summary.dataset_profile.drift_injection_tick})
+                </p>
+              </div>
+              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-400">
+                {summary.fpr_trajectory.length} samples
+              </span>
+            </div>
+            <FprTrajectoryChart summary={summary} />
           </div>
 
           {/* Full Model Metrics Table */}

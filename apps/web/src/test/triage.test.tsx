@@ -126,4 +126,31 @@ describe("TriageQueueTab", () => {
       await screen.findByText(/no longer in the queue/i),
     ).toBeInTheDocument();
   });
+
+  it("supports A and N keyboard shortcuts on the top pending card", async () => {
+    mockedApi.getTriageQueue
+      .mockResolvedValueOnce(INITIAL_QUEUE)
+      .mockResolvedValueOnce({ ...INITIAL_QUEUE, pending: [] });
+    mockedApi.submitTriageLabel.mockResolvedValueOnce({
+      item_id: "t10-f4499",
+      label: "attack",
+      rf_version: 1,
+      rf_active: false,
+      labeled_count: 10,
+      fpr_before: 0.1,
+      fpr_after: 0.08,
+    });
+
+    const user = userEvent.setup();
+    render(<TriageQueueTab />);
+
+    expect(await screen.findByText("t10-f4499")).toBeInTheDocument();
+    await user.keyboard("a");
+
+    await waitFor(() => {
+      expect(mockedApi.submitTriageLabel).toHaveBeenCalledWith("t10-f4499", {
+        label: "attack",
+      });
+    });
+  });
 });
