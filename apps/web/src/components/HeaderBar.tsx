@@ -64,7 +64,7 @@ export function HeaderBar({ onStreamStarted, onDriftScheduled }: Props) {
   const statusPillStyle =
     effectiveStatus === "running"
       ? "border-[var(--accent-sage-border)] bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
-      : effectiveStatus === "reconnecting"
+      : effectiveStatus === "reconnecting" || effectiveStatus === "error"
         ? "border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]"
         : effectiveStatus === "paused"
           ? "border-[var(--accent-brass-border)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass-ink)]"
@@ -77,13 +77,15 @@ export function HeaderBar({ onStreamStarted, onDriftScheduled }: Props) {
       ? "bg-[var(--accent-sage)] animate-pulse"
       : effectiveStatus === "reconnecting"
         ? "bg-[var(--accent-rose)] animate-pulse"
-        : effectiveStatus === "paused"
-          ? "bg-[var(--accent-brass)]"
-          : effectiveStatus === "completed"
-            ? "bg-[var(--accent-indigo)]"
-            : isConnected
-              ? "bg-[var(--accent-sage)]"
-              : "bg-[var(--ink-muted)]";
+        : effectiveStatus === "error"
+          ? "bg-[var(--accent-rose)]"
+          : effectiveStatus === "paused"
+            ? "bg-[var(--accent-brass)]"
+            : effectiveStatus === "completed"
+              ? "bg-[var(--accent-indigo)]"
+              : isConnected
+                ? "bg-[var(--accent-sage)]"
+                : "bg-[var(--ink-muted)]";
 
   const handleAction = async (fn: () => Promise<void>) => {
     setBusy(true);

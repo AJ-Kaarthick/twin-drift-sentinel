@@ -20,7 +20,7 @@ from src.engine.active_learner import (
 from src.engine.behavioral_twin import BehavioralTwin, FeatureDeviation
 from src.engine.drift_detector import DetectorName, DriftDetector, DriftUpdate
 from src.engine.drift_injector import DriftInjector, DriftMode
-from src.engine.preprocessor import ChronologicalPreprocessor
+from src.engine.preprocessor import ChronologicalPreprocessor, assert_monotonic_stime
 from src.engine.topology_stage import TopologyStage
 
 
@@ -52,7 +52,9 @@ class TickResult:
     drift_mode: str | None
     drift_update: DriftUpdate
     adaptation_applied: bool
+    adaptation_skipped_reason: str | None
     mean_residual_norm: float
+    residual_shift_ratio: float
     mean_unsupervised_score: float
     mean_hybrid_score: float
     dbscan_outlier_count: int
@@ -81,8 +83,10 @@ class TwinHybridEngine:
         batch_size: int = 50,
         label_budget_ratio: float = 0.01,
         dbscan_window_size: int = 500,
-        alert_threshold: float = 0.65,
+        alert_threshold: float = 0.5,
+        unsup_escape_threshold: float = 0.85,
         normal_buffer_threshold: float = 0.45,
+        min_normal_adapt_count: int = 15,
         detector: DetectorName = "adwin",
         sampling_strategy: SamplingStrategy = "uncertainty",
         cooldown_ticks: int = 5,
@@ -99,7 +103,9 @@ class TwinHybridEngine:
         self.label_budget_ratio = float(label_budget_ratio)
         self.dbscan_window_size = int(dbscan_window_size)
         self.alert_threshold = float(alert_threshold)
+        self.unsup_escape_threshold = float(unsup_escape_threshold)
         self.normal_buffer_threshold = float(normal_buffer_threshold)
+        self.min_normal_adapt_count = max(5, int(min_normal_adapt_count))
         self.detector_name: DetectorName = detector
         self.sampling_strategy: SamplingStrategy = sampling_strategy
         self.cooldown_ticks = int(cooldown_ticks)
@@ -121,6 +127,7 @@ class TwinHybridEngine:
         self._learner = ActiveLearner(
             budget_ratio=self.label_budget_ratio,
             sampling_strategy=self.sampling_strategy,
+            unsup_escape_threshold=self.unsup_escape_threshold,
             random_seed=self.random_seed,
         )
         self._injector = DriftInjector(random_seed=self.random_seed)
@@ -135,11 +142,13 @@ class TwinHybridEngine:
         self._recent_neg: deque[int] = deque(maxlen=self.rolling_metric_window)
         self._recent_alerts: deque[int] = deque(maxlen=self.rolling_metric_window)
         self._recent_counts: deque[int] = deque(maxlen=self.rolling_metric_window)
-        self._recent_eval_batches: deque[tuple[np.ndarray, np.ndarray, np.ndarray]] = deque(
-            maxlen=10
+        self._recent_eval_batches: deque[tuple[list[str], np.ndarray, np.ndarray, np.ndarray]] = (
+            deque(maxlen=10)
         )
+        self._labeled_item_ids: set[str] = set()
         self._drift_events: deque[dict[str, Any]] = deque(maxlen=100)
 
+        self._warmup_residual_mean: float = 1.0
         self._tick = 0
         self._cursor = 0
         self._total_alerts = 0
@@ -162,12 +171,21 @@ class TwinHybridEngine:
     def tick(self) -> int:
         return self._tick
 
+    @property
+    def warmup_r2_per_target(self) -> dict[str, float]:
+        return dict(self._twin.warmup_r2_per_target)
+
+    @property
+    def warmup_mean_r2(self) -> float:
+        return float(self._twin.warmup_mean_r2)
+
+    @property
+    def warmup_residual_mean(self) -> float:
+        return float(self._warmup_residual_mean)
+
     def _load_dataframe(self) -> pd.DataFrame:
         if self._provided_df is not None:
             df = self._provided_df.copy()
-            # Enforce chronological invariant identically to parquet loading.
-            from src.engine.preprocessor import assert_monotonic_stime
-
             assert_monotonic_stime(df)
             return df
         assert self.dataset_path is not None
@@ -188,6 +206,7 @@ class TwinHybridEngine:
 
         self._twin = BehavioralTwin().fit_warmup(warm_batch.context, warm_batch.telemetry)
         warm_pred = self._twin.predict_and_residuals(warm_batch.context, warm_batch.telemetry)
+        self._warmup_residual_mean = float(max(np.mean(warm_pred.residual_norms), 1e-6))
         warm_features = np.hstack([warm_batch.telemetry, warm_pred.residuals])
 
         self._topology = TopologyStage(
@@ -203,6 +222,7 @@ class TwinHybridEngine:
         self._learner = ActiveLearner(
             budget_ratio=self.label_budget_ratio,
             sampling_strategy=self.sampling_strategy,
+            unsup_escape_threshold=self.unsup_escape_threshold,
             random_seed=self.random_seed,
         )
         self._injector = DriftInjector(random_seed=self.random_seed)
@@ -215,6 +235,7 @@ class TwinHybridEngine:
         self._recent_alerts.clear()
         self._recent_counts.clear()
         self._recent_eval_batches.clear()
+        self._labeled_item_ids.clear()
         self._drift_events.clear()
 
         self._tick = 0
@@ -230,6 +251,8 @@ class TwinHybridEngine:
             "batch_size": self.batch_size,
             "pca_components": self._topology.n_pca_components_,
             "dbscan_eps": round(self._topology.eps_, 4),
+            "warmup_mean_r2": round(self._twin.warmup_mean_r2, 4),
+            "warmup_residual_mean": round(self._warmup_residual_mean, 4),
         }
 
     def reset(self) -> dict[str, Any]:
@@ -248,18 +271,28 @@ class TwinHybridEngine:
 
     def submit_label(self, item_id: str, label: TriageLabel) -> dict[str, Any]:
         """Submit an analyst triage label to the active learner."""
-        return self._learner.submit_label(item_id, label)
+        outcome = self._learner.submit_label(item_id, label)
+        self._labeled_item_ids.add(item_id)
+        return outcome
 
     def estimate_recent_fpr(self) -> float:
-        """Re-score recent evaluation batches using the current hybrid model (post-hoc only)."""
+        """Re-score recent unlabeled flows using the current hybrid model (strictly OOS)."""
         if not self._recent_eval_batches:
             return 0.0
         fp_total = 0
         neg_total = 0
-        for meta_x, unsup_s, labels in self._recent_eval_batches:
-            scores = self._learner.score_hybrid(meta_x, unsup_s)
-            negatives = labels == 0
-            fp_total += int(np.sum((scores >= self.alert_threshold) & negatives))
+        for item_ids, meta_x, unsup_s, labels in self._recent_eval_batches:
+            unlabeled_mask = np.array(
+                [fid not in self._labeled_item_ids for fid in item_ids],
+                dtype=bool,
+            )
+            if not np.any(unlabeled_mask):
+                continue
+            hybrid = self._learner.score_hybrid(meta_x[unlabeled_mask], unsup_s[unlabeled_mask])
+            unsup = unsup_s[unlabeled_mask]
+            alerts = (hybrid >= self.alert_threshold) | (unsup >= self.unsup_escape_threshold)
+            negatives = labels[unlabeled_mask] == 0
+            fp_total += int(np.sum(alerts & negatives))
             neg_total += int(np.sum(negatives))
         return float(fp_total / neg_total) if neg_total > 0 else 0.0
 
@@ -293,6 +326,7 @@ class TwinHybridEngine:
             else ["Normal"] * len(df_batch)
         )
         flow_indices = np.arange(start_idx, end_idx, dtype=np.int64)
+        item_ids = [f"t{self._tick}-f{int(fi)}" for fi in flow_indices]
 
         # Unsupervised inference path (never touches eval_labels).
         transformed = self._preprocessor.transform_batch(df_batch)
@@ -315,13 +349,15 @@ class TwinHybridEngine:
         )
         hybrid_scores = self._learner.score_hybrid(meta_features, topo_res.unsupervised_scores)
 
-        # Compute top-3 deviations for the top-5 highest-scoring flows for fast explainability.
-        top_alert_indices = np.argsort(hybrid_scores)[::-1][: min(5, len(hybrid_scores))]
-        top_devs = self._twin.compute_top_deviations(
-            twin_res.residuals,
-            [int(i) for i in top_alert_indices],
-            top_k=3,
-        )
+        # Compute top-3 deviations for the top-10 ranked alerts (plus any escape-hatch hits).
+        rank_scores = np.maximum(hybrid_scores, topo_res.unsupervised_scores)
+        top_alert_indices = [
+            int(i) for i in np.argsort(rank_scores)[::-1][: min(10, len(rank_scores))]
+        ]
+        escape_mask = topo_res.unsupervised_scores >= self.unsup_escape_threshold
+        escape_indices = [int(i) for i in np.flatnonzero(escape_mask)]
+        dev_indices = sorted(set(top_alert_indices) | set(escape_indices))
+        top_devs = self._twin.compute_top_deviations(twin_res.residuals, dev_indices, top_k=3)
 
         newly_enqueued = self._learner.enqueue_candidates(
             tick=self._tick,
@@ -346,26 +382,25 @@ class TwinHybridEngine:
             self._normal_feat_buf.append(feature_matrix[i].copy())
 
         # Use unbounded mean residual norm so strong shifts never saturate before ADWIN/KSWIN.
-        batch_metric = float(np.mean(twin_res.residual_norms))
-        drift_update = self._drift.update(batch_metric, tick=self._tick)
+        mean_residual_norm = float(np.mean(twin_res.residual_norms))
+        residual_shift_ratio = float(
+            mean_residual_norm / max(self._warmup_residual_mean, 1e-6)
+        )
+        drift_update = self._drift.update(mean_residual_norm, tick=self._tick)
 
         adaptation_applied = False
+        adaptation_skipped_reason: str | None = None
         if drift_update.drift_detected:
-            if len(self._normal_ctx_buf) >= 10:
+            if len(self._normal_ctx_buf) >= self.min_normal_adapt_count:
                 ctx_arr = np.vstack(list(self._normal_ctx_buf))
                 tgt_arr = np.vstack(list(self._normal_tgt_buf))
                 feat_arr = np.vstack(list(self._normal_feat_buf))
+                twin_ok = self._twin.adapt(ctx_arr, tgt_arr, blend_alpha=0.35)
+                topo_ok = self._topology.adapt(feat_arr)
+                adaptation_applied = bool(twin_ok or topo_ok)
             else:
-                # Fallback to lowest-scoring quartile of current batch (still unsupervised).
-                q_count = max(5, len(df_batch) // 4)
-                low_order = np.argsort(topo_res.unsupervised_scores)[:q_count]
-                ctx_arr = transformed.context[low_order]
-                tgt_arr = transformed.telemetry[low_order]
-                feat_arr = feature_matrix[low_order]
+                adaptation_skipped_reason = "insufficient_low_score_flows"
 
-            twin_ok = self._twin.adapt(ctx_arr, tgt_arr, blend_alpha=0.35)
-            topo_ok = self._topology.adapt(feat_arr)
-            adaptation_applied = bool(twin_ok or topo_ok)
             self._drift_events.append(
                 {
                     "tick": self._tick,
@@ -373,11 +408,14 @@ class TwinHybridEngine:
                     "metric_value": round(drift_update.metric_value, 4),
                     "magnitude": round(drift_update.magnitude, 4),
                     "adaptation_applied": adaptation_applied,
+                    "adaptation_skipped_reason": adaptation_skipped_reason,
                 }
             )
 
         # Post-hoc rolling telemetry metrics (strictly evaluation-only).
-        alerts = hybrid_scores >= self.alert_threshold
+        alerts = (hybrid_scores >= self.alert_threshold) | (
+            topo_res.unsupervised_scores >= self.unsup_escape_threshold
+        )
         alert_count = int(np.sum(alerts))
         self._total_alerts += alert_count
 
@@ -390,7 +428,12 @@ class TwinHybridEngine:
         self._recent_alerts.append(alert_count)
         self._recent_counts.append(len(df_batch))
         self._recent_eval_batches.append(
-            (meta_features.copy(), topo_res.unsupervised_scores.copy(), eval_labels.copy())
+            (
+                item_ids,
+                meta_features.copy(),
+                topo_res.unsupervised_scores.copy(),
+                eval_labels.copy(),
+            )
         )
 
         denom_neg = sum(self._recent_neg)
@@ -421,7 +464,9 @@ class TwinHybridEngine:
             drift_mode=active_mode,
             drift_update=drift_update,
             adaptation_applied=adaptation_applied,
-            mean_residual_norm=float(np.mean(twin_res.residual_norms)),
+            adaptation_skipped_reason=adaptation_skipped_reason,
+            mean_residual_norm=mean_residual_norm,
+            residual_shift_ratio=residual_shift_ratio,
             mean_unsupervised_score=float(np.mean(topo_res.unsupervised_scores)),
             mean_hybrid_score=float(np.mean(hybrid_scores)),
             dbscan_outlier_count=int(np.sum(topo_res.dbscan_outliers)),
@@ -462,6 +507,8 @@ class TwinHybridEngine:
             "twin_adaptations": self._twin.adaptation_count,
             "topology_adaptations": self._topology.adaptation_count,
             "dbscan_window_length": self._topology.window_length,
+            "warmup_mean_r2": round(self._twin.warmup_mean_r2, 4),
+            "warmup_residual_mean": round(self._warmup_residual_mean, 4),
             "drift_events": list(self._drift_events),
             "pending_queue": pending,
             "metrics": last_metrics,

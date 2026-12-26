@@ -160,7 +160,7 @@ export const useSentinelStore = create<SentinelState>((set) => ({
       rfActive: snapshot.latest_metrics?.rf_active ?? false,
       labeledCount: snapshot.labeled_count,
       budgetUsedPct: snapshot.budget_used_pct,
-      lastError: null,
+      lastError: snapshot.last_error ?? null,
       ...(snapshot.current_tick === 0
         ? { triagePending: [], triageHistory: [], lastModelUpdate: null }
         : {}),

@@ -1,6 +1,6 @@
 export type DetectorLiteral = "adwin" | "kswin";
 export type DriftModeLiteral = "load_surge" | "covariate" | "novel_attack";
-export type EngineStateLiteral = "idle" | "running" | "paused" | "completed";
+export type EngineStateLiteral = "idle" | "running" | "paused" | "completed" | "error";
 export type DriftStateLiteral = "stable" | "warning" | "drifting";
 export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
 export type ActiveTab = "monitor" | "triage" | "benchmarks";
@@ -64,7 +64,9 @@ export interface TickTelemetry {
   drift_state: DriftStateLiteral;
   drift_detected: boolean;
   adaptation_applied: boolean;
+  adaptation_skipped_reason?: string | null;
   mean_residual_norm: number;
+  residual_shift_ratio: number;
   mean_unsupervised_score: number;
   mean_hybrid_score: number;
   dbscan_outlier_count: number;
@@ -81,6 +83,7 @@ export interface DriftEventPayload {
   metric_value: number;
   magnitude: number;
   adaptation_applied: boolean;
+  adaptation_skipped_reason?: string | null;
   created_at: string;
 }
 
@@ -113,6 +116,7 @@ export interface StateSnapshotResponse {
   rf_version: number;
   labeled_count: number;
   budget_used_pct: number;
+  last_error?: string | null;
 }
 
 export interface TriageItemSchema {

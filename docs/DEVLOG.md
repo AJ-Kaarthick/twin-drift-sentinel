@@ -130,3 +130,29 @@
 - Refined `GuidedDemoRibbon.tsx` pills with subtle circular progress checkboxes so they support navigation cleanly without competing with the header nav bar.
 - Added `apps/web/src/test/theme.test.tsx` verifying `data-theme` toggling and `localStorage` persistence.
 - Zero changes made to `apps/api/`, `benchmarks/`, or `scripts/`.
+
+## Pre-Release Audit Bug-Fix Pass
+
+### Fixed
+- **ML Core (`apps/api/src/engine/` & `scripts/prepare_dataset.py`)**:
+  - Added unsupervised escape hatch (`unsup_escape_threshold=0.85`) in `ActiveLearner.score_hybrid()` and `TwinHybridEngine` alert flagging so RF cannot silence extreme unseen anomalies.
+  - Aligned `TopologyStage._calibrate_eps()` sample size to `self.dbscan_window_size` (`500`) instead of `1000`.
+  - Unified default `alert_threshold = 0.5` across `TwinHybridEngine`, `ReplayWorker`, and `benchmarks/run_benchmarks.py`.
+  - Added chronological 80/20 warmup-only out-of-sample $R^2$ (`warmup_r2_per_target`, `warmup_mean_r2`) to `BehavioralTwin` and `TwinHybridEngine`; correlated synthetic telemetry with context features in `scripts/prepare_dataset.py --synthetic` (`warmup_mean_r2 > 0.5`).
+  - Made `estimate_recent_fpr()` strictly out-of-sample by excluding already-labeled `item_ids`.
+  - Guarded drift adaptation against pure attack bursts (`min_normal_adapt_count=15`, recording `adaptation_skipped_reason="insufficient_low_score_flows"`).
+  - Computed `top_deviations` for top `10` ranked alerts (plus any escape-hatch hits) and implemented lowest-uncertainty eviction when the `200`-item triage queue is full.
+- **Backend Runtime & Concurrency (`replay_worker.py`, `routes_stream.py`, `schemas/stream.py`, `Makefile`)**:
+  - Added `"error"` to `engine_state` and `last_error` to `StateSnapshotResponse`; wrapped worker tick loop in `try/except` to transition cleanly and broadcast `"snapshot"`.
+  - Acquired `self._lock` before clearing `_run_event` in `pause()` and `reset()` to eliminate start/pause race.
+  - Broadcast `"snapshot"` immediately on stream completion (`"completed"`).
+  - Called `store.reset_session()` on `ReplayWorker.initialize()` (preserving `benchmark_runs`) so stale history cannot desync from cold RF.
+  - Added `--timeout-graceful-shutdown 2` to `Makefile` `dev-api`, pushed `None` sentinel to SSE queues on `shutdown()`, and watermarked `snapshot_tick` in `routes_stream.py` to avoid duplicate ticks.
+  - Added `residual_shift_ratio` (`mean_residual_norm / warmup_residual_mean`) to `TickTelemetry`.
+- **Frontend (`apps/web/src/`)**:
+  - Updated `DriftStatusGauge.tsx` to display real `residual_shift_ratio` (`0–4×` scale, *"Mean Twin Residual vs. Warmup Baseline"*).
+  - Locked `selectedItemId` stably in `TriageQueueTab.tsx` against live SSE prepends/reorders and ignored `event.repeat` on `A`/`N`.
+  - Surfaced `"error"` and `"completed"` pills in `HeaderBar.tsx` and synced `snapshot.last_error` in `useSentinelStore.ts`.
+- **Regression & Fresh-Clone Tests**:
+  - Added `apps/api/tests/conftest.py` so `pytest` passes on a fresh clone without `data/processed/unsw_stream.parquet`.
+  - Added tests for unseen-attack escape hatch, queue-cap eviction, pure-attack adaptation guard, `ReplayWorker` pause/error/completion state machine, `selectedItemId` stability + key repeat, and `useSentinelStream` lifecycle.

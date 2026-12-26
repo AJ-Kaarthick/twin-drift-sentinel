@@ -80,20 +80,29 @@ async def stream_events(request: Request) -> StreamingResponse:
     worker = _get_worker(request)
     loop = asyncio.get_running_loop()
     queue = worker.subscribe(loop)
+    # Capture snapshot after subscribing (outside async generator I/O) and track tick watermark
+    # so clients never receive duplicate ticks between initial snapshot and first live event.
+    initial = worker.get_snapshot().model_dump()
+    snapshot_tick = int(initial["current_tick"])
 
     async def event_generator() -> AsyncIterator[str]:
         try:
-            initial = worker.get_snapshot().model_dump()
             yield _format_sse("snapshot", initial)
 
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    event_name, event_data = await asyncio.wait_for(
+                    item = await asyncio.wait_for(
                         queue.get(),
                         timeout=HEARTBEAT_INTERVAL_SEC,
                     )
+                    if item is None:
+                        # Shutdown sentinel emitted by ReplayWorker.shutdown().
+                        break
+                    event_name, event_data = item
+                    if event_name == "tick" and int(event_data.get("tick", 0)) <= snapshot_tick:
+                        continue
                     yield _format_sse(event_name, event_data)
                 except TimeoutError:
                     yield _format_sse("heartbeat", {"status": "alive"})

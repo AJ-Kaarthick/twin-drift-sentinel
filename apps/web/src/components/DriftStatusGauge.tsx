@@ -34,19 +34,17 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
     };
   }, []);
 
-  const driftState = lastTick?.drift_state ?? "stable";
   const lastDriftTick = driftEvents[driftEvents.length - 1]?.tick ?? null;
   const ticksSinceDrift =
     lastTick && lastDriftTick !== null ? Math.max(0, lastTick.tick - lastDriftTick) : null;
   const inCooldown = ticksSinceDrift !== null && ticksSinceDrift > 0 && ticksSinceDrift <= 5;
 
-  const scoreBase = lastTick ? Math.round(lastTick.mean_unsupervised_score * 100) : 0;
-  const driftIndex =
-    driftState === "drifting"
-      ? Math.max(80, scoreBase)
-      : driftState === "warning"
-        ? Math.max(48, Math.min(79, scoreBase))
-        : Math.min(44, scoreBase);
+  // Honest drift metric: actual mean residual norm relative to warmup baseline.
+  const shiftRatio = lastTick ? Math.max(0, Number(lastTick.residual_shift_ratio.toFixed(2))) : 0;
+  const gaugeValue = Math.min(4.0, shiftRatio);
+
+  const severity: "nominal" | "elevated" | "severe" =
+    shiftRatio >= 2.5 ? "severe" : shiftRatio >= 1.5 ? "elevated" : "nominal";
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -59,12 +57,13 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
       backgroundColor: "transparent",
       series: [
         {
-          name: "Drift Index",
+          name: "Residual Shift Ratio",
           type: "gauge",
           startAngle: 200,
           endAngle: -20,
           min: 0,
-          max: 100,
+          max: 4,
+          splitNumber: 4,
           radius: "92%",
           center: ["50%", "66%"],
           axisLine: {
@@ -72,9 +71,9 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
             lineStyle: {
               width: 12,
               color: [
-                [0.45, c.sage],
-                [0.75, c.brass],
-                [1, c.rose],
+                [0.375, c.sage], // 0 – 1.5x Nominal
+                [0.625, c.brass], // 1.5 – 2.5x Elevated
+                [1, c.rose], // 2.5x+ Severe Shift
               ],
             },
           },
@@ -100,38 +99,39 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
             fontSize: 9,
             distance: 15,
             fontFamily: "JetBrains Mono, monospace",
+            formatter: (v: number) => `${v}×`,
           },
           detail: {
             valueAnimation: false,
-            formatter: "{value}%",
+            formatter: () => `${shiftRatio.toFixed(2)}×`,
             color:
-              driftState === "drifting"
+              severity === "severe"
                 ? c.rose
-                : driftState === "warning"
+                : severity === "elevated"
                   ? c.brassInk
                   : c.sage,
-            fontSize: 24,
+            fontSize: 23,
             fontWeight: 600,
             fontFamily: "JetBrains Mono, monospace",
             offsetCenter: [0, "28%"],
           },
-          data: [{ value: driftIndex }],
+          data: [{ value: gaugeValue }],
         },
       ],
     });
-  }, [driftIndex, driftState, theme]);
+  }, [gaugeValue, shiftRatio, severity, theme]);
 
   const statusLabel =
-    driftState === "drifting"
-      ? "Drifting"
-      : driftState === "warning"
-        ? "Warning"
+    severity === "severe"
+      ? "Severe Shift"
+      : severity === "elevated"
+        ? "Elevated"
         : "Nominal";
 
   const statePillClass =
-    driftState === "drifting"
+    severity === "severe"
       ? "border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]"
-      : driftState === "warning"
+      : severity === "elevated"
         ? "border-[var(--accent-brass-border)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass-ink)]"
         : "border-[var(--accent-sage-border)] bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]";
 
@@ -143,7 +143,7 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
             Drift Status Gauge
           </h2>
           <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
-            Live severity index &amp; cooldown state
+            Mean Twin Residual vs. Warmup Baseline
           </p>
         </div>
         <span className="rounded-full border border-[var(--accent-indigo-border)] bg-[var(--accent-indigo-soft)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-[var(--accent-indigo)]">
@@ -168,13 +168,13 @@ export function DriftStatusGauge({ detector, lastTick, driftEvents }: Props) {
         </div>
         <div className="flex items-center justify-between font-mono text-[10px] text-[var(--ink-muted)]">
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[var(--accent-sage)]" /> 0–45 Nominal
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-sage)]" /> 0–1.5× Nominal
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[var(--accent-brass)]" /> 45–75 Warn
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-brass)]" /> 1.5–2.5× Elev
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[var(--accent-rose)]" /> 75+ Drift
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-rose)]" /> 2.5×+ Severe
           </span>
         </div>
       </div>

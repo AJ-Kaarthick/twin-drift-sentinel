@@ -47,17 +47,21 @@ class ActiveLearner:
         max_queue_size: int = 200,
         sampling_strategy: SamplingStrategy = "uncertainty",
         min_labels_for_rf: int = 10,
+        unsup_escape_threshold: float = 0.85,
         random_seed: int = 42,
     ) -> None:
         if not (0.0 < budget_ratio <= 1.0):
             raise ValueError("budget_ratio must be in (0, 1].")
         if sampling_strategy not in ("uncertainty", "random"):
             raise ValueError("sampling_strategy must be 'uncertainty' or 'random'.")
+        if not (0.0 < unsup_escape_threshold <= 1.0):
+            raise ValueError("unsup_escape_threshold must be in (0, 1].")
 
         self.budget_ratio = float(budget_ratio)
         self.max_queue_size = int(max_queue_size)
         self.sampling_strategy: SamplingStrategy = sampling_strategy
         self.min_labels_for_rf = int(min_labels_for_rf)
+        self.unsup_escape_threshold = float(unsup_escape_threshold)
         self.random_seed = int(random_seed)
         self._rng = np.random.default_rng(self.random_seed)
 
@@ -133,13 +137,20 @@ class ActiveLearner:
         meta_features: np.ndarray,
         unsupervised_scores: np.ndarray,
     ) -> np.ndarray:
-        """Blend unsupervised scores with RF attack probability once RF is active."""
+        """Blend unsupervised scores with RF probability, preserving extreme unsup alerts."""
         base = np.asarray(unsupervised_scores, dtype=np.float64)
         if self._rf is None:
             return base
         rf_probs = self._rf.predict_proba(meta_features)[:, 1]
         w = self.blend_weight
-        return np.clip((1.0 - w) * base + w * rf_probs, 0.0, 1.0).astype(np.float64)
+        blended = np.clip((1.0 - w) * base + w * rf_probs, 0.0, 1.0)
+        # Escape hatch: never let RF suppress extreme unsupervised detections.
+        escaped = np.where(
+            base >= self.unsup_escape_threshold,
+            np.maximum(blended, base),
+            blended,
+        )
+        return escaped.astype(np.float64)
 
     def enqueue_candidates(
         self,
@@ -160,8 +171,7 @@ class ActiveLearner:
         self.total_flows_seen += batch_size
         self._tokens += batch_size * self.budget_ratio
 
-        capacity = max(0, self.max_queue_size - len(self._pending))
-        allowance = min(int(self._tokens), capacity, batch_size)
+        allowance = min(int(self._tokens), batch_size)
         if allowance <= 0:
             return []
 
@@ -195,6 +205,16 @@ class ActiveLearner:
                 attack_cat=str(attack_cats[row_idx]),
                 top_deviations=dev_map.get(row_idx, []),
             )
+            if len(self._pending) >= self.max_queue_size:
+                # Evict lowest-uncertainty pending entry only if new candidate is more uncertain.
+                min_id, min_entry = min(
+                    self._pending.items(),
+                    key=lambda kv: kv[1].candidate.uncertainty,
+                )
+                if cand.uncertainty <= min_entry.candidate.uncertainty:
+                    continue
+                del self._pending[min_id]
+
             self._pending[item_id] = _QueuedEntry(
                 candidate=cand,
                 meta_features=meta_features[row_idx].copy(),

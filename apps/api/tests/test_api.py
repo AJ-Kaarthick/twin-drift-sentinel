@@ -248,3 +248,80 @@ async def test_sse_stream_emits_snapshot_and_live_tick(tmp_path: Path) -> None:
         app.state.worker.pause()
         await body_iter.aclose()  # type: ignore[union-attr]
         assert seen_tick is True
+
+
+@pytest.mark.asyncio
+async def test_replay_worker_error_and_completion_broadcasts(tmp_path: Path) -> None:
+    from src.runtime.replay_worker import ReplayWorker
+    from src.runtime.store import SentinelStore
+
+    parquet = _make_stream_parquet(tmp_path / "tiny_stream.parquet", rows=400)
+    cfg = Settings(
+        dataset_path=parquet,
+        db_path=tmp_path / "worker_test.db",
+        warmup_rows=300,
+        batch_size=50,
+        label_budget_ratio=0.02,
+        dbscan_window_size=150,
+    )
+    store = SentinelStore(cfg.db_path)
+    store.init_db()
+    worker = ReplayWorker(cfg, store)
+    worker.initialize()
+    loop = asyncio.get_running_loop()
+    queue = worker.subscribe(loop)
+
+    try:
+        # 1. Stream has only 2 ticks (100 rows / 50); verify completion snapshot broadcasts.
+        worker.start(speed_ms=50)
+        seen_completed = False
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=0.5)
+            except TimeoutError:
+                continue
+            if item is None:
+                break
+            ev_name, ev_data = item
+            if ev_name == "snapshot" and ev_data.get("engine_state") == "completed":
+                seen_completed = True
+                break
+        assert seen_completed is True
+
+        # 2. Pause atomicity: after pause(), ticks must not advance.
+        worker.reset()
+        worker.start(speed_ms=50)
+        paused_snap = worker.pause()
+        tick_at_pause = paused_snap.current_tick
+        time.sleep(0.2)
+        assert worker.get_snapshot().current_tick == tick_at_pause
+
+        # 3. Runtime error transitions engine_state to 'error' and broadcasts snapshot.
+        worker.reset()
+
+        def _boom() -> Any:
+            raise RuntimeError("Injected tick failure")
+
+        assert worker._engine is not None
+        worker._engine.step_batch = _boom  # type: ignore[method-assign]
+        worker.start(speed_ms=50)
+
+        seen_error = False
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=0.5)
+            except TimeoutError:
+                continue
+            if item is None:
+                break
+            ev_name, ev_data = item
+            if ev_name == "snapshot" and ev_data.get("engine_state") == "error":
+                assert "Injected tick failure" in str(ev_data.get("last_error"))
+                seen_error = True
+                break
+        assert seen_error is True
+    finally:
+        worker.unsubscribe(queue)
+        worker.shutdown()

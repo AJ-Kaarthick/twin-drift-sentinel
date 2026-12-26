@@ -107,3 +107,86 @@ def test_active_learner_random_sampling_strategy() -> None:
     assert len(picks) == 10
     assert len(set(picks)) > 1
     assert not all(p == 0 for p in picks)
+
+
+def test_active_learner_escape_hatch_preserves_unseen_attack_recall() -> None:
+    learner = ActiveLearner(
+        budget_ratio=1.0,
+        min_labels_for_rf=10,
+        unsup_escape_threshold=0.85,
+        random_seed=42,
+    )
+    rng = np.random.default_rng(7)
+    # Train RF on cluster A attacks (x[0] ~ +3) vs normal (x[0] ~ 0).
+    for tick in range(1, 3):
+        x_norm = rng.normal(0.0, 0.2, size=(20, 13))
+        x_atk = rng.normal(0.0, 0.2, size=(20, 13))
+        x_atk[:, 0] += 3.0
+        meta = np.vstack([x_norm, x_atk])
+        unsup = np.concatenate([np.full(20, 0.2), np.full(20, 0.9)])
+        added = learner.enqueue_candidates(
+            tick=tick,
+            flow_indices=np.arange(tick * 100, tick * 100 + 40, dtype=np.int64),
+            meta_features=meta,
+            unsupervised_scores=unsup,
+            hybrid_scores=unsup,
+            residual_norms=np.ones(40),
+            dbscan_outliers=np.zeros(40, dtype=bool),
+            bmu_coords=[(0, 0)] * 40,
+            attack_cats=["Normal"] * 20 + ["Exploits"] * 20,
+        )
+        for item in added:
+            learner.submit_label(item.id, "attack" if item.attack_cat == "Exploits" else "normal")
+
+    assert learner.rf_active is True
+
+    # Unseen attack pattern sits in normal RF region (RF prob ~ 0) but high unsup score (>=0.85).
+    unseen_meta = rng.normal(0.0, 0.1, size=(10, 13))
+    unseen_unsup = np.full(10, 0.95)
+    hybrid = learner.score_hybrid(unseen_meta, unseen_unsup)
+
+    # Escape hatch guarantees zero recall collapse vs pure unsupervised detector.
+    assert np.all(hybrid >= 0.95)
+    unsup_recall = float(np.mean(unseen_unsup >= 0.5))
+    hybrid_recall = float(np.mean(hybrid >= 0.5))
+    assert hybrid_recall >= unsup_recall
+
+
+def test_active_learner_evicts_lowest_uncertainty_when_queue_full() -> None:
+    learner = ActiveLearner(
+        budget_ratio=1.0,
+        max_queue_size=5,
+        sampling_strategy="uncertainty",
+        random_seed=42,
+    )
+    meta = np.zeros((5, 13))
+    low_unsup = np.full(5, 0.10)  # uncertainty = 0.20
+    learner.enqueue_candidates(
+        tick=1,
+        flow_indices=np.arange(5, dtype=np.int64),
+        meta_features=meta,
+        unsupervised_scores=low_unsup,
+        hybrid_scores=low_unsup,
+        residual_norms=np.ones(5),
+        dbscan_outliers=np.zeros(5, dtype=bool),
+        bmu_coords=[(0, 0)] * 5,
+        attack_cats=["Normal"] * 5,
+    )
+    assert learner.pending_count == 5
+
+    # Higher-uncertainty candidate (0.50 -> uncertainty=1.0) must evict a 0.20 item.
+    added = learner.enqueue_candidates(
+        tick=2,
+        flow_indices=np.array([99], dtype=np.int64),
+        meta_features=np.zeros((1, 13)),
+        unsupervised_scores=np.array([0.50]),
+        hybrid_scores=np.array([0.50]),
+        residual_norms=np.array([2.0]),
+        dbscan_outliers=np.array([True]),
+        bmu_coords=[(2, 2)],
+        attack_cats=["Normal"],
+    )
+    assert len(added) == 1
+    assert learner.pending_count == 5
+    assert learner.list_pending()[0].id == "t2-f99"
+

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 DetectorLiteral = Literal["adwin", "kswin"]
 DriftModeLiteral = Literal["load_surge", "covariate", "novel_attack"]
-EngineStateLiteral = Literal["idle", "running", "paused", "completed"]
+EngineStateLiteral = Literal["idle", "running", "paused", "completed", "error"]
 DriftStateLiteral = Literal["stable", "warning", "drifting"]
 
 
@@ -81,7 +81,9 @@ class TickTelemetry(BaseModel):
     drift_state: DriftStateLiteral
     drift_detected: bool
     adaptation_applied: bool
+    adaptation_skipped_reason: str | None = None
     mean_residual_norm: float
+    residual_shift_ratio: float
     mean_unsupervised_score: float
     mean_hybrid_score: float
     dbscan_outlier_count: int
@@ -100,6 +102,7 @@ class DriftEventPayload(BaseModel):
     metric_value: float
     magnitude: float
     adaptation_applied: bool
+    adaptation_skipped_reason: str | None = None
     created_at: str
 
 
@@ -136,3 +139,4 @@ class StateSnapshotResponse(BaseModel):
     rf_version: int
     labeled_count: int
     budget_used_pct: float
+    last_error: str | None = None

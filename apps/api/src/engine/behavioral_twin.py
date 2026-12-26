@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from sklearn.linear_model import Ridge
+from sklearn.metrics import r2_score
 
 from src.engine.preprocessor import TELEMETRY_TARGET_COLS
 
@@ -44,6 +45,8 @@ class BehavioralTwin:
         self.intercept_: np.ndarray | None = None
         self._fitted = False
         self.adaptation_count = 0
+        self.warmup_r2_per_target: dict[str, float] = {}
+        self.warmup_mean_r2: float = 0.0
 
     @property
     def is_fitted(self) -> bool:
@@ -59,6 +62,28 @@ class BehavioralTwin:
             raise ValueError(
                 f"Expected {len(self.feature_names)} target features, got {target_y.shape[1]}."
             )
+
+        # Compute chronological 80/20 out-of-sample R^2 strictly inside warmup window.
+        n_rows = context_x.shape[0]
+        r2_map: dict[str, float] = {}
+        if n_rows >= 10:
+            split = max(5, int(n_rows * 0.8))
+            val_model = Ridge(alpha=self.alpha)
+            val_model.fit(context_x[:split], target_y[:split])
+            val_pred = np.asarray(val_model.predict(context_x[split:]), dtype=np.float64)
+            if val_pred.ndim == 1:
+                val_pred = val_pred.reshape(-1, 1)
+            for j, name in enumerate(self.feature_names):
+                y_val = target_y[split:, j]
+                if float(np.var(y_val)) < 1e-12:
+                    r2_map[name] = 0.0
+                else:
+                    r2_map[name] = float(r2_score(y_val, val_pred[:, j]))
+        else:
+            for name in self.feature_names:
+                r2_map[name] = 0.0
+        self.warmup_r2_per_target = r2_map
+        self.warmup_mean_r2 = float(np.mean(list(r2_map.values()))) if r2_map else 0.0
 
         model = Ridge(alpha=self.alpha)
         model.fit(context_x, target_y)

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -150,6 +150,59 @@ describe("TriageQueueTab", () => {
     await waitFor(() => {
       expect(mockedApi.submitTriageLabel).toHaveBeenCalledWith("t10-f4499", {
         label: "attack",
+      });
+    });
+  });
+
+  it("keeps selectedItemId stable when higher-uncertainty item arrives and ignores key repeat", async () => {
+    mockedApi.getTriageQueue
+      .mockResolvedValueOnce(INITIAL_QUEUE)
+      .mockResolvedValueOnce({ ...INITIAL_QUEUE, pending: [] });
+    mockedApi.submitTriageLabel.mockResolvedValueOnce({
+      item_id: "t10-f4499",
+      label: "normal",
+      rf_version: 1,
+      rf_active: false,
+      labeled_count: 10,
+      fpr_before: 0.1,
+      fpr_after: 0.09,
+    });
+
+    render(<TriageQueueTab />);
+    expect(await screen.findByText("t10-f4499")).toBeInTheDocument();
+
+    // Simulate a live SSE triage_enqueued event prepending a higher-uncertainty item.
+    act(() => {
+      useSentinelStore.getState().applyTriageEnqueued({
+        tick: 11,
+        items: [
+          {
+            id: "t11-f5001",
+            tick: 11,
+            flow_index: 5001,
+            uncertainty: 0.99,
+            unsupervised_score: 0.5,
+            hybrid_score: 0.5,
+            residual_norm: 4.0,
+            dbscan_outlier: true,
+            bmu: [1, 2],
+            attack_cat: "Normal",
+            top_deviations: [{ feature: "sbytes", residual: 3.1 }],
+          },
+        ],
+      });
+    });
+    expect(await screen.findByText("t11-f5001")).toBeInTheDocument();
+
+    // Repeated keydown MUST be ignored.
+    fireEvent.keyDown(window, { key: "n", repeat: true });
+    expect(mockedApi.submitTriageLabel).not.toHaveBeenCalled();
+
+    // Non-repeated keydown labels the originally focused card (t10-f4499), NOT the prepended one.
+    fireEvent.keyDown(window, { key: "n", repeat: false });
+    await waitFor(() => {
+      expect(mockedApi.submitTriageLabel).toHaveBeenCalledWith("t10-f4499", {
+        label: "normal",
       });
     });
   });

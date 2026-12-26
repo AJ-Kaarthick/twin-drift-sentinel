@@ -31,7 +31,7 @@ test-web:
 	cd $(WEB_DIR) && npm run build
 
 dev-api:
-	cd $(API_DIR) && $(CURDIR)/$(UVICORN) src.main:app --reload --host 127.0.0.1 --port 8000
+	cd $(API_DIR) && $(CURDIR)/$(UVICORN) src.main:app --reload --timeout-graceful-shutdown 2 --host 127.0.0.1 --port 8000
 
 dev-web:
 	cd $(WEB_DIR) && npm run dev

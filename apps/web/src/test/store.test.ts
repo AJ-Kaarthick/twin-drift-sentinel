@@ -19,6 +19,7 @@ function makeTick(tick: number): TickTelemetry {
     drift_detected: false,
     adaptation_applied: false,
     mean_residual_norm: 1.25,
+    residual_shift_ratio: 1.0,
     mean_unsupervised_score: 0.22,
     mean_hybrid_score: 0.24,
     dbscan_outlier_count: 1,

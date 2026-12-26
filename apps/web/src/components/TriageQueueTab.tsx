@@ -20,7 +20,21 @@ export function TriageQueueTab() {
 
   const [loading, setLoading] = useState(false);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Keep analyst focus locked onto their selected card even if SSE prepends/reorders items.
+  useEffect(() => {
+    if (pending.length === 0) {
+      setSelectedItemId(null);
+      return;
+    }
+    const stillPresent =
+      selectedItemId !== null && pending.some((item) => item.id === selectedItemId);
+    if (!stillPresent) {
+      setSelectedItemId(pending[0].id);
+    }
+  }, [pending, selectedItemId]);
 
   const fetchQueue = useCallback(async () => {
     setLoading(true);
@@ -76,31 +90,33 @@ export function TriageQueueTab() {
     [applyModelUpdated, fetchQueue, removePendingTriageItem],
   );
 
-  // Analyst keyboard shortcuts: [A] Confirm Attack, [N] Mark Normal on top pending card.
+  // Analyst keyboard shortcuts: [A] Confirm Attack, [N] Mark Normal on focused card.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
         return;
       }
-      const topItem = pending[0];
-      if (!topItem || submittingId !== null) return;
+      const focused =
+        (selectedItemId ? pending.find((item) => item.id === selectedItemId) : undefined) ??
+        pending[0];
+      if (!focused || submittingId !== null) return;
 
       const key = event.key.toLowerCase();
       if (key === "a") {
         event.preventDefault();
-        void handleVerdict(topItem.id, "attack");
+        void handleVerdict(focused.id, "attack");
       } else if (key === "n") {
         event.preventDefault();
-        void handleVerdict(topItem.id, "normal");
+        void handleVerdict(focused.id, "normal");
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pending, submittingId, handleVerdict]);
+  }, [pending, selectedItemId, submittingId, handleVerdict]);
 
   return (
     <div className="space-y-4">
@@ -156,7 +172,8 @@ export function TriageQueueTab() {
           ) : (
             <div className="space-y-3">
               {pending.map((item, idx) => {
-                const isTop = idx === 0;
+                const isTop =
+                  selectedItemId !== null ? item.id === selectedItemId : idx === 0;
                 const maxDev = Math.max(
                   0.1,
                   ...item.top_deviations.map((d) => Math.abs(d.residual)),
@@ -165,7 +182,8 @@ export function TriageQueueTab() {
                 return (
                   <div
                     key={item.id}
-                    className={`porcelain-card p-5 transition-all duration-150 ${
+                    onClick={() => setSelectedItemId(item.id)}
+                    className={`porcelain-card p-5 transition-all duration-150 cursor-pointer ${
                       isTop ? "ring-2 ring-[var(--accent-indigo-border)]" : ""
                     }`}
                   >

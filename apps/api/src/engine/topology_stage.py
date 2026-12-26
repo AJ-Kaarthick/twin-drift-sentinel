@@ -115,9 +115,11 @@ class TopologyStage:
         if n_samples <= self.dbscan_min_samples:
             return 1.5
 
-        if n_samples > 1000:
+        # Match calibration sample size to sliding window size so density stays aligned.
+        cal_size = min(n_samples, self.dbscan_window_size)
+        if n_samples > cal_size:
             rng = np.random.default_rng(self.random_seed)
-            indices = rng.choice(n_samples, size=1000, replace=False)
+            indices = rng.choice(n_samples, size=cal_size, replace=False)
             sample = pca_warmup[indices]
         else:
             sample = pca_warmup

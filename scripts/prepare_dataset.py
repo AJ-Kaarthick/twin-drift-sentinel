@@ -200,18 +200,6 @@ def prepare_synthetic_unsw(
     service = rng.choice(service_choices, size=num_rows, p=[0.42, 0.24, 0.16, 0.08, 0.05, 0.05])
     state = rng.choice(state_choices, size=num_rows, p=[0.45, 0.25, 0.18, 0.07, 0.05])
 
-    dur = np.clip(rng.gamma(shape=1.6, scale=0.35, size=num_rows) * load_env, 1e-4, 60.0)
-    spkts_raw = np.round(rng.lognormal(mean=2.3, sigma=0.65, size=num_rows) * load_env)
-    spkts = np.clip(spkts_raw, 1, 5000).astype(np.int64)
-    dpkts_raw = np.round(rng.lognormal(mean=2.1, sigma=0.7, size=num_rows) * load_env)
-    dpkts = np.clip(dpkts_raw, 0, 5000).astype(np.int64)
-    sbytes_raw = np.round(spkts * rng.uniform(60.0, 240.0, size=num_rows))
-    sbytes = np.clip(sbytes_raw, 40, 2_000_000).astype(np.int64)
-    dbytes_raw = np.round(dpkts * rng.uniform(50.0, 260.0, size=num_rows))
-    dbytes = np.clip(dbytes_raw, 0, 2_000_000).astype(np.int64)
-    rate = (spkts + dpkts) / np.clip(dur, 1e-4, None)
-    sload = (sbytes * 8.0) / np.clip(dur, 1e-4, None)
-    dload = (dbytes * 8.0) / np.clip(dur, 1e-4, None)
     sttl = rng.choice(
         np.array([31, 62, 64, 128, 254], dtype=np.int64),
         size=num_rows,
@@ -231,6 +219,52 @@ def prepare_synthetic_unsw(
     ct_srv_src = np.clip(ct_srv_src_raw, 1, 60).astype(np.int64)
     ct_srv_dst_raw = np.round(rng.poisson(lam=4.2, size=num_rows) * diurnal)
     ct_srv_dst = np.clip(ct_srv_dst_raw, 1, 60).astype(np.int64)
+
+    # Correlate normal telemetry in log-space with context features (+ noise) so the
+    # Behavioral Twin learns a meaningful baseline (R^2 > 0.5).
+    ctx_sig = (
+        0.008 * (sttl - 64.0)
+        + 0.006 * (dttl - 60.0)
+        - 0.18 * ct_state_ttl
+        + 0.22 * (ct_srv_src - 4.5)
+        + 0.18 * (ct_srv_dst - 4.2)
+    )
+    proto_eff = np.select(
+        [proto == "tcp", proto == "udp", proto == "icmp"],
+        [0.45, -0.25, -0.65],
+        default=-0.4,
+    )
+    service_eff = np.select(
+        [service == "http", service == "dns", service == "smtp", service == "ftp"],
+        [0.55, -0.45, 0.25, 0.35],
+        default=0.0,
+    )
+    base_lat = ctx_sig + proto_eff + service_eff
+
+    dur = np.clip(
+        np.exp(-0.7 + 0.42 * base_lat + rng.normal(0.0, 0.28, size=num_rows)) * load_env,
+        1e-4,
+        60.0,
+    )
+    spkts_raw = np.round(
+        np.exp(2.3 + 0.55 * base_lat + rng.normal(0.0, 0.25, size=num_rows)) * load_env
+    )
+    spkts = np.clip(spkts_raw, 1, 5000).astype(np.int64)
+    dpkts_raw = np.round(
+        np.exp(2.1 + 0.50 * base_lat + rng.normal(0.0, 0.28, size=num_rows)) * load_env
+    )
+    dpkts = np.clip(dpkts_raw, 0, 5000).astype(np.int64)
+    sbytes_raw = np.round(
+        spkts * np.exp(4.9 + 0.25 * base_lat + rng.normal(0.0, 0.18, size=num_rows))
+    )
+    sbytes = np.clip(sbytes_raw, 40, 2_000_000).astype(np.int64)
+    dbytes_raw = np.round(
+        dpkts * np.exp(4.8 + 0.22 * base_lat + rng.normal(0.0, 0.20, size=num_rows))
+    )
+    dbytes = np.clip(dbytes_raw, 0, 2_000_000).astype(np.int64)
+    rate = (spkts + dpkts) / np.clip(dur, 1e-4, None)
+    sload = (sbytes * 8.0) / np.clip(dur, 1e-4, None)
+    dload = (dbytes * 8.0) / np.clip(dur, 1e-4, None)
 
     attack_cat = np.full(num_rows, "Normal", dtype=object)
     label = np.zeros(num_rows, dtype=np.int64)
