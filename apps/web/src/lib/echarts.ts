@@ -2,6 +2,7 @@ import { BarChart, GaugeChart, HeatmapChart, LineChart } from "echarts/charts";
 import {
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
   MarkLineComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -19,6 +20,7 @@ echarts.use([
   TooltipComponent,
   VisualMapComponent,
   MarkLineComponent,
+  MarkAreaComponent,
   CanvasRenderer,
 ]);
 

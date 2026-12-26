@@ -107,3 +107,26 @@
   - Verified field-by-field parity between `apps/api/src/schemas/` and `apps/web/src/types/api.ts`.
 - **Docs & CI**:
   - Created `docs/ARCHITECTURE.md`, recruiter-ready `README.md` (with verbatim UNSW-NB15 benchmark tables), `CHANGELOG.md` (`v1.0.0`), `docs/screenshots/.gitkeep`, and `.github/workflows/ci.yml`.
+
+## UI Redesign — Daylight Scientific Instrument (`apps/web/`)
+
+### Completed
+- Replaced the dark-navy UI with a warm alabaster/porcelain **Daylight Scientific Instrument** theme (`#F5F2EB` canvas, `#FFFEFB` porcelain cards, `#E5DFD3` hairlines, `#1A1F2E` fountain-pen indigo ink, `#4756B8` indigo, `#B87A1E` antique brass, `#227A5E` botanical sage, `#C23E58` muted rose-crimson).
+- Added Google Fonts (`Plus Jakarta Sans`, `Newsreader`, `JetBrains Mono`) and updated `apps/web/public/favicon.svg` to match the bespoke wave/topology header crest.
+- Redesigned `HeaderBar.tsx` into a 3-zone frosted-porcelain command bar with a segmented pill tab track, and added `GuidedDemoRibbon.tsx` with auto-completing walkthrough pills (`1. Start Stream` → `4. Review Benchmarks`).
+- Re-themed **Live Monitor** into an asymmetric precision bento with unified porcelain telemetry strip, daylight `DriftStreamChart` (with empty-state prompt), semicircular `DriftStatusGauge`, painterly `12×12` `SomTopologyHeatmap` (ivory → periwinkle → wisteria → brass → crimson with automatic text contrast), and `Live Telemetry & Drift Ledger`.
+- Rebuilt **Triage Queue** as a two-column analyst desk with centered **diverging residual deviation bars** (`Observed − Expected`), soft indigo focus ring on the top card, `[A]`/`[N]` shortcuts, and sticky impact + SQLite verdict history sidebar.
+- Rebuilt **Model Benchmarks** as an editorial scientific report with `Newsreader` headline KPIs, full-width `FprTrajectoryChart` (with `markArea` post-drift highlight band), rounded grouped comparison bars, smooth ablation curves, and botanical-sage winner row highlight.
+- Zero changes made to `apps/api/`, `benchmarks/`, or `scripts/`.
+
+## Theme System — Daylight / Obsidian Scientific Instrument (`apps/web/`)
+
+### Completed
+- Added semantic CSS custom properties in `apps/web/src/index.css` for `:root` (**Daylight Scientific Instrument**) and `[data-theme="dark"]` (**Obsidian Scientific Instrument** warm charcoal/graphite `#111216`/`#181A20`, ivory ink `#EFECE6`, refined indigo/brass/sage/rose accents).
+- Added `apps/web/src/hooks/useTheme.ts` (`useThemeStore` + `useTheme`) defaulting to `"light"`, safely persisting `"sentinel-theme"` in `localStorage`, and syncing `data-theme` on `document.documentElement`.
+- Added Sun/Moon toggle pill button (`aria-label="Toggle color theme"`) in `HeaderBar.tsx`.
+- Added `apps/web/src/lib/chartTheme.ts` and wired full reactive ECharts re-theming across all 5 charts (`DriftStreamChart`, `DriftStatusGauge`, `SomTopologyHeatmap` with dark obsidian ramp, `ModelComparisonChart`, `BudgetAblationChart`, and `FprTrajectoryChart`).
+- Fixed `post-drift window` label overlap in `BenchmarksTab.tsx` by placing it at `position: "insideBottom"` inside the shaded `markArea` away from `Drift t120`.
+- Refined `GuidedDemoRibbon.tsx` pills with subtle circular progress checkboxes so they support navigation cleanly without competing with the header nav bar.
+- Added `apps/web/src/test/theme.test.tsx` verifying `data-theme` toggling and `localStorage` persistence.
+- Zero changes made to `apps/api/`, `benchmarks/`, or `scripts/`.

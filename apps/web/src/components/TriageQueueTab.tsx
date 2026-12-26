@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, ArrowRight, CheckCircle, RefreshCw, ShieldAlert } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { ApiError, sentinelApi } from "../lib/api";
 import { useSentinelStore } from "../store/useSentinelStore";
@@ -104,86 +104,54 @@ export function TriageQueueTab() {
 
   return (
     <div className="space-y-4">
-      {/* Active Learning Feedback Impact Banner */}
-      <div className="rounded-xl border border-cyan-500/25 bg-gradient-to-r from-cyan-950/40 via-slate-900/90 to-slate-900/90 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-              Active Learning Feedback Loop ({(budgetRatio * 100).toFixed(1)}% Budget)
-            </p>
-            <p className="mt-1 text-xs text-slate-300">
-              {labeledCount} verified labels ·{" "}
-              <span className="font-mono text-slate-100">
-                RF Meta-Classifier: {rfActive ? `ACTIVE (v${rfVersion})` : "COLD START (<10 mixed labels)"}
-              </span>{" "}
-              · Budget used:{" "}
-              <span className="font-mono tabular-nums text-cyan-300">
-                {budgetUsedPct.toFixed(1)}%
-              </span>
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            {lastModelUpdate ? (
-              <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 font-mono text-xs tabular-nums">
-                <span className="text-slate-400">FPR:</span>
-                <span className="text-amber-300">
-                  {(lastModelUpdate.fpr_before * 100).toFixed(2)}%
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
-                <span
-                  className={
-                    lastModelUpdate.fpr_after <= lastModelUpdate.fpr_before
-                      ? "text-emerald-300"
-                      : "text-rose-300"
-                  }
-                >
-                  {(lastModelUpdate.fpr_after * 100).toFixed(2)}%
-                </span>
-                <span className="ml-1 text-[10px] text-slate-500">
-                  ({lastModelUpdate.item_id} → {lastModelUpdate.label})
-                </span>
-              </div>
-            ) : (
-              <span className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-[11px] text-slate-500">
-                Submit a verdict to measure live FPR impact
-              </span>
-            )}
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs text-[var(--accent-rose-ink)]">
+          <AlertCircle className="h-4 w-4 shrink-0 text-[var(--accent-rose)]" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Two-Column Analyst Desk */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+        {/* Left Column (8 cols): Active-Learning Queue */}
+        <div className="space-y-3 xl:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div>
+              <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+                Active-Learning Triage Queue ({pending.length})
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                Sorted by uncertainty · Press{" "}
+                <kbd className="rounded border border-[var(--border-input)] bg-[var(--bg-surface)] px-1 font-mono text-[10px] text-[var(--ink-secondary)]">
+                  A
+                </kbd>{" "}
+                or{" "}
+                <kbd className="rounded border border-[var(--border-input)] bg-[var(--bg-surface)] px-1 font-mono text-[10px] text-[var(--ink-secondary)]">
+                  N
+                </kbd>{" "}
+                to label the focused top card
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => void fetchQueue()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-all duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-recessed)] hover:text-[var(--ink-primary)] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
           </div>
-        </div>
-      </div>
-
-      {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Pending Queue */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="space-y-3 xl:col-span-8">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Pending Analyst Triage ({pending.length})
-            </h2>
-            <span className="font-mono text-[11px] text-slate-500">
-              Sorted by uncertainty score
-            </span>
-          </div>
 
           {pending.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-xs text-slate-500">
-              No uncertain flows queued right now. Start the stream to enqueue high-uncertainty
-              candidates under the 1% token-bucket budget.
+            <div className="porcelain-card p-10 text-center">
+              <p className="font-serif-editorial text-lg text-[var(--ink-primary)]">
+                Queue is clear
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-[var(--ink-muted)]">
+                Start the live stream to surface high-uncertainty flows under the{" "}
+                {(budgetRatio * 100).toFixed(1)}% token-bucket labeling budget.
+              </p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -197,44 +165,55 @@ export function TriageQueueTab() {
                 return (
                   <div
                     key={item.id}
-                    className="rounded-xl border border-slate-800 bg-slate-900/80 p-4"
+                    className={`porcelain-card p-5 transition-all duration-150 ${
+                      isTop ? "ring-2 ring-[var(--accent-indigo-border)]" : ""
+                    }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-slate-100">
+                          {isTop && (
+                            <span className="rounded-full bg-[var(--accent-indigo-soft)] px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-indigo)]">
+                              Next
+                            </span>
+                          )}
+                          <span className="font-mono text-sm font-semibold text-[var(--ink-primary)]">
                             {item.id}
                           </span>
-                          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-secondary)]">
                             tick {item.tick} · flow #{item.flow_index}
                           </span>
+                          <span className="rounded-full border border-[var(--accent-indigo-border)] bg-[var(--accent-indigo-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--accent-indigo)]">
+                            unc {item.uncertainty.toFixed(3)}
+                          </span>
                           {item.dbscan_outlier && (
-                            <span className="rounded border border-rose-500/40 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[10px] text-rose-300">
+                            <span className="rounded-full border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--accent-rose)]">
                               DBSCAN outlier
                             </span>
                           )}
-                          <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
                             BMU({item.bmu[0]},{item.bmu[1]})
                           </span>
                         </div>
-                        <div className="mt-2 flex flex-wrap gap-4 font-mono text-xs tabular-nums">
+
+                        <div className="mt-2.5 flex flex-wrap gap-5 font-mono text-xs tabular-nums">
                           <span>
-                            <span className="text-slate-500">Uncertainty </span>
-                            <span className="text-cyan-300">{item.uncertainty.toFixed(3)}</span>
-                          </span>
-                          <span>
-                            <span className="text-slate-500">Unsup </span>
-                            <span className="text-slate-200">
+                            <span className="text-[var(--ink-muted)]">Unsup </span>
+                            <span className="font-medium text-[var(--ink-primary)]">
                               {item.unsupervised_score.toFixed(3)}
                             </span>
                           </span>
                           <span>
-                            <span className="text-slate-500">Hybrid </span>
-                            <span className="text-amber-300">{item.hybrid_score.toFixed(3)}</span>
+                            <span className="text-[var(--ink-muted)]">Hybrid </span>
+                            <span className="font-semibold text-[var(--accent-brass-ink)]">
+                              {item.hybrid_score.toFixed(3)}
+                            </span>
                           </span>
                           <span>
-                            <span className="text-slate-500">Resid </span>
-                            <span className="text-slate-200">{item.residual_norm.toFixed(2)}</span>
+                            <span className="text-[var(--ink-muted)]">Residual </span>
+                            <span className="font-medium text-[var(--ink-primary)]">
+                              {item.residual_norm.toFixed(2)}
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -244,12 +223,12 @@ export function TriageQueueTab() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleVerdict(item.id, "attack")}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-rose-ink)] transition-all duration-150 hover:bg-[var(--accent-rose-soft-hover)] disabled:opacity-50"
                         >
                           <ShieldAlert className="h-3.5 w-3.5" />
                           Confirm Attack
                           {isTop && (
-                            <kbd className="rounded border border-rose-400/40 bg-rose-950/70 px-1 py-0.2 font-mono text-[10px] text-rose-300">
+                            <kbd className="ml-0.5 rounded border border-[var(--accent-rose-border)] bg-[var(--bg-surface)] px-1.5 py-0.2 font-mono text-[10px] text-[var(--accent-rose-ink)]">
                               A
                             </kbd>
                           )}
@@ -258,12 +237,12 @@ export function TriageQueueTab() {
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleVerdict(item.id, "normal")}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-sage-border)] bg-[var(--accent-sage-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-sage-ink)] transition-all duration-150 hover:bg-[var(--accent-sage-soft-hover)] disabled:opacity-50"
                         >
-                          <CheckCircle className="h-3.5 w-3.5" />
+                          <CheckCircle2 className="h-3.5 w-3.5" />
                           Mark Normal
                           {isTop && (
-                            <kbd className="rounded border border-emerald-400/40 bg-emerald-950/70 px-1 py-0.2 font-mono text-[10px] text-emerald-300">
+                            <kbd className="ml-0.5 rounded border border-[var(--accent-sage-border)] bg-[var(--bg-surface)] px-1.5 py-0.2 font-mono text-[10px] text-[var(--accent-sage-ink)]">
                               N
                             </kbd>
                           )}
@@ -271,35 +250,57 @@ export function TriageQueueTab() {
                       </div>
                     </div>
 
-                    {/* Top Feature Deviations Breakdown */}
+                    {/* Centered Diverging Residual Deviation Bars */}
                     {item.top_deviations.length > 0 && (
-                      <div className="mt-3 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5">
-                        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                          Top Behavioral Twin Residual Deviations (Observed − Expected)
-                        </p>
-                        <div className="space-y-1.5">
+                      <div className="mt-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
+                        <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
+                          <span>Diverging Twin Residual (Observed − Expected)</span>
+                          <span className="font-mono font-normal normal-case">
+                            <span className="text-[var(--accent-indigo)]">← below</span>
+                            <span className="mx-1.5 text-[var(--ink-separator)]">|</span>
+                            <span className="text-[var(--accent-rose)]">above →</span>
+                          </span>
+                        </div>
+                        <div className="space-y-2">
                           {item.top_deviations.map((dev) => {
-                            const widthPct = Math.min(
+                            const magPct = Math.min(
                               100,
                               Math.round((Math.abs(dev.residual) / maxDev) * 100),
                             );
                             const positive = dev.residual >= 0;
                             return (
-                              <div key={dev.feature} className="grid grid-cols-12 items-center gap-2 text-[11px]">
-                                <span className="col-span-3 truncate font-mono text-slate-300">
+                              <div
+                                key={dev.feature}
+                                className="grid grid-cols-12 items-center gap-2 text-[11px]"
+                              >
+                                <span className="col-span-3 truncate font-mono font-medium text-[var(--ink-primary)]">
                                   {dev.feature}
                                 </span>
-                                <div className="col-span-7 h-2 overflow-hidden rounded-full bg-slate-800">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      positive ? "bg-rose-400" : "bg-cyan-400"
-                                    }`}
-                                    style={{ width: `${widthPct}%` }}
-                                  />
+                                {/* Centered diverging track */}
+                                <div className="col-span-7 flex h-2.5 items-center rounded-full bg-[var(--bg-recessed)]">
+                                  <div className="flex h-full w-1/2 justify-end overflow-hidden rounded-l-full">
+                                    {!positive && (
+                                      <div
+                                        className="h-full rounded-l-full bg-[var(--accent-indigo)]"
+                                        style={{ width: `${magPct}%` }}
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="h-3.5 w-px shrink-0 bg-[var(--ink-separator)]" />
+                                  <div className="flex h-full w-1/2 justify-start overflow-hidden rounded-r-full">
+                                    {positive && (
+                                      <div
+                                        className="h-full rounded-r-full bg-[var(--accent-rose)]"
+                                        style={{ width: `${magPct}%` }}
+                                      />
+                                    )}
+                                  </div>
                                 </div>
                                 <span
-                                  className={`col-span-2 text-right font-mono tabular-nums ${
-                                    positive ? "text-rose-300" : "text-cyan-300"
+                                  className={`col-span-2 text-right font-mono font-medium tabular-nums ${
+                                    positive
+                                      ? "text-[var(--accent-rose)]"
+                                      : "text-[var(--accent-indigo)]"
                                   }`}
                                 >
                                   {positive ? "+" : ""}
@@ -318,36 +319,111 @@ export function TriageQueueTab() {
           )}
         </div>
 
-        {/* Verdict History Log */}
-        <div className="xl:col-span-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Verdict History ({history.length})
-            </h2>
+        {/* Right Column (4 cols, sticky): Impact & Verdict Ledger */}
+        <div className="space-y-4 xl:sticky xl:top-24 xl:col-span-4">
+          <div className="porcelain-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                Active Learning Impact
+              </p>
+              <span
+                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                  rfActive
+                    ? "border-[var(--accent-sage-border)] bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-muted)]"
+                }`}
+              >
+                {rfActive ? `RF v${rfVersion} Active` : "RF Cold"}
+              </span>
+            </div>
+
+            {lastModelUpdate ? (
+              <div className="mt-3">
+                <p className="text-[11px] text-[var(--ink-secondary)]">Recent FPR Shift</p>
+                <div className="mt-1 flex items-baseline gap-2 font-serif-editorial text-3xl font-medium tabular-nums text-[var(--ink-primary)]">
+                  <span className="text-[var(--accent-brass-ink)]">
+                    {(lastModelUpdate.fpr_before * 100).toFixed(2)}%
+                  </span>
+                  <ArrowRight className="h-4 w-4 self-center text-[var(--ink-muted)]" />
+                  <span
+                    className={
+                      lastModelUpdate.fpr_after <= lastModelUpdate.fpr_before
+                        ? "text-[var(--accent-sage)]"
+                        : "text-[var(--accent-rose)]"
+                    }
+                  >
+                    {(lastModelUpdate.fpr_after * 100).toFixed(2)}%
+                  </span>
+                </div>
+                <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                  last verdict: {lastModelUpdate.item_id} → {lastModelUpdate.label}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3">
+                <p className="font-serif-editorial text-2xl font-medium text-[var(--ink-primary)]">
+                  Awaiting verdict
+                </p>
+                <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                  Submit a label to measure immediate rolling FPR impact after RF retraining.
+                </p>
+              </div>
+            )}
+
+            <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--ink-secondary)]">
+                  {(budgetRatio * 100).toFixed(1)}% Token-Bucket Budget
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-[var(--ink-primary)]">
+                  {budgetUsedPct.toFixed(1)}%
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-recessed)]">
+                <div
+                  className="h-full rounded-full bg-[var(--accent-indigo)] transition-all duration-200"
+                  style={{ width: `${Math.min(100, budgetUsedPct)}%` }}
+                />
+              </div>
+              <p className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
+                {labeledCount} verified labels recorded
+              </p>
+            </div>
+          </div>
+
+          <div className="porcelain-card p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                Verdict History ({history.length})
+              </h2>
+              <span className="font-mono text-[10px] text-[var(--ink-muted)]">SQLite WAL</span>
+            </div>
             {history.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
+              <p className="py-6 text-center text-xs text-[var(--ink-muted)]">
                 No verdicts recorded in this session yet.
               </p>
             ) : (
-              <div className="max-h-[480px] divide-y divide-slate-800/80 overflow-y-auto pr-1">
+              <div className="max-h-[420px] divide-y divide-[var(--border-subtle)] overflow-y-auto pr-1">
                 {history
                   .slice()
                   .reverse()
                   .map((rec) => (
-                    <div key={rec.id} className="py-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-slate-200">{rec.id}</span>
+                    <div key={rec.id} className="py-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-medium text-[var(--ink-primary)]">
+                          {rec.id}
+                        </span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                          className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.05em] ${
                             rec.label === "attack"
-                              ? "bg-rose-500/15 text-rose-300"
-                              : "bg-emerald-500/15 text-emerald-300"
+                              ? "border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]"
+                              : "border-[var(--accent-sage-border)] bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
                           }`}
                         >
                           {rec.label}
                         </span>
                       </div>
-                      <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                      <p className="mt-1 font-mono text-[10px] tabular-nums text-[var(--ink-muted)]">
                         tick {rec.tick} · unc={rec.uncertainty.toFixed(3)}
                         {rec.fpr_before !== null && rec.fpr_after !== null
                           ? ` · FPR ${(rec.fpr_before * 100).toFixed(1)}%→${(rec.fpr_after * 100).toFixed(1)}%`

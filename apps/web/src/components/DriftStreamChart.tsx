@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { ECharts } from "echarts/core";
 
+import { useTheme } from "../hooks/useTheme";
+import { getChartTheme } from "../lib/chartTheme";
 import { echarts } from "../lib/echarts";
 import type { DriftEventPayload, TickTelemetry } from "../types/api";
 
@@ -10,6 +12,7 @@ interface Props {
 }
 
 export function DriftStreamChart({ ticks, driftEvents }: Props) {
+  const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ECharts | null>(null);
 
@@ -34,6 +37,7 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
     const chart = chartRef.current;
     if (!chart) return;
 
+    const c = getChartTheme(theme);
     const labels = ticks.map((t) => String(t.tick));
     const tickSet = new Set(labels);
     const residualSeries = ticks.map((t) => Number(t.mean_residual_norm.toFixed(4)));
@@ -44,15 +48,18 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
       .filter((d) => tickSet.has(String(d.tick)))
       .map((d) => ({
         xAxis: String(d.tick),
-        lineStyle: { color: "#f43f5e", type: "dashed" as const, width: 1.5 },
+        lineStyle: { color: c.rose, type: "dashed" as const, width: 1.5 },
         label: {
           show: true,
           formatter: `Drift t${d.tick}`,
-          color: "#fda4af",
+          color: c.roseText,
           fontSize: 10,
-          backgroundColor: "#4c0519",
-          padding: [2, 4],
-          borderRadius: 2,
+          fontFamily: "JetBrains Mono, monospace",
+          backgroundColor: c.roseSoftBg,
+          borderColor: c.roseSoftBorder,
+          borderWidth: 1,
+          padding: [2, 6],
+          borderRadius: 4,
         },
       }));
 
@@ -62,25 +69,40 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "axis",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 12, fontFamily: "monospace" },
+          backgroundColor: c.tooltipBg,
+          borderColor: c.tooltipBorder,
+          borderWidth: 1,
+          textStyle: {
+            color: c.tooltipText,
+            fontSize: 11,
+            fontFamily: "JetBrains Mono, monospace",
+          },
+          extraCssText: c.tooltipShadow,
         },
         legend: {
           top: 0,
           left: "center",
-          textStyle: { color: "#94a3b8", fontSize: 11 },
+          textStyle: {
+            color: c.textSecondary,
+            fontSize: 11,
+            fontFamily: "Plus Jakarta Sans, sans-serif",
+          },
           itemWidth: 14,
           itemHeight: 8,
-          itemGap: 16,
+          itemGap: 20,
         },
-        grid: { left: 48, right: 54, top: 52, bottom: 28 },
+        grid: { left: 48, right: 56, top: 56, bottom: 28 },
         xAxis: {
           type: "category",
           data: labels,
           boundaryGap: false,
-          axisLine: { lineStyle: { color: "#334155" } },
-          axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+          axisLine: { lineStyle: { color: c.axisLine } },
+          axisTick: { show: false },
+          axisLabel: {
+            color: c.textSecondary,
+            fontSize: 10,
+            fontFamily: "JetBrains Mono, monospace",
+          },
         },
         yAxis: [
           {
@@ -88,17 +110,33 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
             name: "Score",
             min: 0,
             max: 1,
-            nameGap: 12,
-            nameTextStyle: { color: "#64748b", fontSize: 10 },
-            axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
-            splitLine: { lineStyle: { color: "#1e293b" } },
+            nameGap: 14,
+            nameTextStyle: {
+              color: c.textSecondary,
+              fontSize: 10,
+              fontFamily: "JetBrains Mono, monospace",
+            },
+            axisLabel: {
+              color: c.textSecondary,
+              fontSize: 10,
+              fontFamily: "JetBrains Mono, monospace",
+            },
+            splitLine: { lineStyle: { color: c.gridLine, type: "dashed" } },
           },
           {
             type: "value",
             name: "Residual",
-            nameGap: 12,
-            nameTextStyle: { color: "#64748b", fontSize: 10 },
-            axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+            nameGap: 14,
+            nameTextStyle: {
+              color: c.brassInk,
+              fontSize: 10,
+              fontFamily: "JetBrains Mono, monospace",
+            },
+            axisLabel: {
+              color: c.textMuted,
+              fontSize: 10,
+              fontFamily: "JetBrains Mono, monospace",
+            },
             splitLine: { show: false },
           },
         ],
@@ -109,8 +147,10 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
             yAxisIndex: 0,
             data: hybridSeries,
             showSymbol: false,
-            lineStyle: { color: "#22d3ee", width: 2 },
-            areaStyle: { color: "rgba(34, 211, 238, 0.08)" },
+            smooth: 0.15,
+            lineStyle: { color: c.indigo, width: 2.2 },
+            itemStyle: { color: c.indigo },
+            areaStyle: { color: c.indigoArea },
             markLine: {
               symbol: ["none", "none"],
               silent: true,
@@ -123,7 +163,8 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
             yAxisIndex: 0,
             data: unsupSeries,
             showSymbol: false,
-            lineStyle: { color: "#a78bfa", width: 1.5, type: "dotted" },
+            lineStyle: { color: c.textMuted, width: 1.5, type: "dotted" },
+            itemStyle: { color: c.textMuted },
           },
           {
             name: "Twin Residual Norm",
@@ -131,30 +172,44 @@ export function DriftStreamChart({ ticks, driftEvents }: Props) {
             yAxisIndex: 1,
             data: residualSeries,
             showSymbol: false,
-            lineStyle: { color: "#f59e0b", width: 1.5 },
+            smooth: 0.15,
+            lineStyle: { color: c.brass, width: 1.9 },
+            itemStyle: { color: c.brass },
+            areaStyle: { color: c.brassArea },
           },
         ],
       },
       { notMerge: false },
     );
-  }, [ticks, driftEvents]);
+  }, [ticks, driftEvents, theme]);
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="mb-2 flex items-center justify-between">
+    <div className="porcelain-card flex h-full flex-col p-5">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Behavioral Twin Residual & Anomaly Stream
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+            Behavioral Twin Residual &amp; Anomaly Stream
           </h2>
-          <p className="text-[11px] text-slate-500">
-            Sliding 250-tick window · Canvas renderer · Vertical markers denote ADWIN/KSWIN drift triggers
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+            Sliding 250-tick window · Canvas renderer · Rose markers denote ADWIN / KSWIN drift triggers
           </p>
         </div>
-        <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-400">
-          {ticks.length}/250 ticks
+        <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-[var(--ink-secondary)]">
+          {ticks.length} / 250 ticks
         </span>
       </div>
-      <div ref={containerRef} className="h-[290px] w-full" />
+
+      <div className="relative h-[300px] w-full">
+        <div ref={containerRef} className="h-full w-full" />
+        {ticks.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/95 px-4 py-2 text-xs text-[var(--ink-secondary)] shadow-[var(--pill-shadow)]">
+              Press <span className="font-semibold text-[var(--accent-indigo)]">Start</span> to
+              replay chronological UNSW-NB15 traffic
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

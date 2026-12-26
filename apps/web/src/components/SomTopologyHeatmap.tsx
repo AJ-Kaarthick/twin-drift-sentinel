@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { ECharts } from "echarts/core";
 
+import { useTheme } from "../hooks/useTheme";
+import { getChartTheme } from "../lib/chartTheme";
 import { echarts } from "../lib/echarts";
 
 interface Props {
@@ -10,6 +12,7 @@ interface Props {
 }
 
 export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Props) {
+  const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ECharts | null>(null);
 
@@ -34,20 +37,34 @@ export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Prop
     const chart = chartRef.current;
     if (!chart) return;
 
+    const c = getChartTheme(theme);
     const rows = uMatrix.length || 12;
     const cols = uMatrix[0]?.length || 12;
     const xAxisLabels = Array.from({ length: cols }, (_, i) => String(i));
     const yAxisLabels = Array.from({ length: rows }, (_, i) => String(i));
 
-    const data: Array<[number, number, number, number, number]> = [];
+    const data: Array<{
+      value: [number, number, number, number, number];
+      label?: { color: string };
+    }> = [];
     let maxVal = 0.01;
+    for (let u = 0; u < rows; u++) {
+      for (let v = 0; v < cols; v++) {
+        const dist = Number((uMatrix[u]?.[v] ?? 0).toFixed(4));
+        if (dist > maxVal) maxVal = dist;
+      }
+    }
+
     for (let u = 0; u < rows; u++) {
       for (let v = 0; v < cols; v++) {
         const dist = Number((uMatrix[u]?.[v] ?? 0).toFixed(4));
         const hits = bmuHitGrid[u]?.[v] ?? 0;
         const anom = Number((bmuAnomalyGrid[u]?.[v] ?? 0).toFixed(3));
-        if (dist > maxVal) maxVal = dist;
-        data.push([v, u, dist, hits, anom]);
+        const normalized = maxVal > 0 ? dist / maxVal : 0;
+        data.push({
+          value: [v, u, dist, hits, anom],
+          label: { color: normalized >= 0.56 ? c.somHighText : c.somLowText },
+        });
       }
     }
 
@@ -57,31 +74,49 @@ export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Prop
         backgroundColor: "transparent",
         tooltip: {
           position: "top",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#e2e8f0", fontSize: 11, fontFamily: "monospace" },
+          backgroundColor: c.tooltipBg,
+          borderColor: c.tooltipBorder,
+          borderWidth: 1,
+          textStyle: {
+            color: c.tooltipText,
+            fontSize: 11,
+            fontFamily: "JetBrains Mono, monospace",
+          },
+          extraCssText: c.tooltipShadow,
           formatter: (params: unknown) => {
             const p = params as { value: [number, number, number, number, number] };
             const [v, u, dist, hits, anom] = p.value;
             return [
-              `Node (${u}, ${v})`,
+              `<strong style="color:${c.indigo}">Node (${u}, ${v})</strong>`,
               `U-Matrix dist: ${dist.toFixed(4)}`,
               `Batch hits: ${hits}`,
               `Mean anomaly: ${anom.toFixed(3)}`,
             ].join("<br/>");
           },
         },
-        grid: { left: 28, right: 16, top: 8, bottom: 52 },
+        grid: { left: 28, right: 14, top: 8, bottom: 52 },
         xAxis: {
           type: "category",
           data: xAxisLabels,
-          axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+          axisLine: { lineStyle: { color: c.axisLine } },
+          axisTick: { show: false },
+          axisLabel: {
+            color: c.textMuted,
+            fontSize: 10,
+            fontFamily: "JetBrains Mono, monospace",
+          },
           splitArea: { show: false },
         },
         yAxis: {
           type: "category",
           data: yAxisLabels,
-          axisLabel: { color: "#64748b", fontSize: 10, fontFamily: "monospace" },
+          axisLine: { lineStyle: { color: c.axisLine } },
+          axisTick: { show: false },
+          axisLabel: {
+            color: c.textMuted,
+            fontSize: 10,
+            fontFamily: "JetBrains Mono, monospace",
+          },
           splitArea: { show: false },
         },
         visualMap: {
@@ -91,11 +126,16 @@ export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Prop
           orient: "horizontal",
           left: "center",
           bottom: 4,
-          itemWidth: 12,
-          itemHeight: 160,
-          textStyle: { color: "#94a3b8", fontSize: 10 },
+          itemWidth: 11,
+          itemHeight: 180,
+          text: ["Boundary", "Dense"],
+          textStyle: {
+            color: c.textMuted,
+            fontSize: 10,
+            fontFamily: "Plus Jakarta Sans, sans-serif",
+          },
           inRange: {
-            color: ["#0f172a", "#1e3a5f", "#0e7490", "#f59e0b", "#f43f5e"],
+            color: c.somRamp,
           },
         },
         series: [
@@ -104,14 +144,15 @@ export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Prop
             type: "heatmap",
             data,
             itemStyle: {
-              borderColor: "#090d16",
-              borderWidth: 1,
+              borderColor: c.somTileBorder,
+              borderWidth: 2,
+              borderRadius: 3,
             },
             label: {
               show: true,
               fontSize: 9,
-              fontFamily: "monospace",
-              color: "#e2e8f0",
+              fontWeight: 600,
+              fontFamily: "JetBrains Mono, monospace",
               formatter: (params: unknown) => {
                 const p = params as { value: [number, number, number, number, number] };
                 const hits = p.value[3];
@@ -123,21 +164,21 @@ export function SomTopologyHeatmap({ uMatrix, bmuHitGrid, bmuAnomalyGrid }: Prop
       },
       { notMerge: false },
     );
-  }, [uMatrix, bmuHitGrid, bmuAnomalyGrid]);
+  }, [uMatrix, bmuHitGrid, bmuAnomalyGrid, theme]);
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="mb-2 flex items-center justify-between">
+    <div className="porcelain-card flex h-full flex-col p-5">
+      <div className="mb-3 flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+          <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
             2D SOM U-Matrix Topology (12×12)
           </h2>
-          <p className="text-[11px] text-slate-500">
-            Color = topological distance · Cell number = current batch BMU hits
+          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+            Painterly distance map · Cell numbers show current batch BMU hits
           </p>
         </div>
       </div>
-      <div ref={containerRef} className="h-[290px] w-full" />
+      <div ref={containerRef} className="h-[300px] w-full" />
     </div>
   );
 }
