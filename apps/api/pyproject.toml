@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "twin-drift-sentinel-api"
-version = "0.1.0"
+version = "1.0.0"
 description = "Backend API and ML runtime for Twin-Drift Sentinel"
 requires-python = ">=3.11"
 dependencies = [

@@ -69,7 +69,7 @@ def create_app(
 
     application = FastAPI(
         title="Twin-Drift Sentinel API",
-        version="0.1.0",
+        version="1.0.0",
         lifespan=lifespan,
     )
 

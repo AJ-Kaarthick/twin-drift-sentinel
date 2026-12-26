@@ -180,3 +180,11 @@
   - Adaptation On vs. Off (`load_surge`, 0 labels): `adaptation_on` late-window FPR `0.2564` vs. `adaptation_off` `0.1672`.
   - No-Injection Control: `adwin` `[314, 571]`, `kswin` `[134, 279, 467, 579, 654, 704]`.
   - `grep -c "/home/" benchmarks/results/latest.json`: **`0`**.
+
+## Pass 3 — Release Hygiene & Honest Documentation Sync (`v1.0.0`)
+
+### Completed
+- Aligned versions to `1.0.0` across `apps/api/pyproject.toml`, `apps/api/src/main.py`, and `apps/web/package.json`.
+- Rewrote `README.md` with verbatim Pass 2 UNSW-NB15 results (`bench-20261226T193018Z`), explicit evaluation scope/window/TTL disclosures, 3-seed matched 1% ablation table, Adaptation On vs. Off, No-Injection Control, Behavioral Twin warmup OOS $R^2$, and honest empirical findings.
+- Synced `docs/ARCHITECTURE.md` and finalized `CHANGELOG.md` for `v1.0.0` (removed stale `0.8725` claims and overstated zero-leakage/adaptation wording).
+- Zero ML, runtime, benchmark calculation, or UI component files modified.
