@@ -92,13 +92,17 @@ def prepare_real_unsw(
 ) -> Path:
     """Load, clean, sort chronologically, and window UNSW-NB15_1.csv."""
     data_file = raw_dir / "UNSW-NB15_1.csv"
-    features_file = raw_dir / "NUSW-NB15_features.csv"
+    features_candidates = (
+        raw_dir / "NUSW-NB15_features.csv",
+        raw_dir / "UNSW-NB15_features.csv",
+    )
+    features_file = next((p for p in features_candidates if p.is_file()), None)
 
-    if not data_file.is_file() or not features_file.is_file():
+    if not data_file.is_file() or features_file is None:
         raise FileNotFoundError(
             f"Missing raw UNSW-NB15 files in {raw_dir}. "
-            "Expected UNSW-NB15_1.csv and NUSW-NB15_features.csv, "
-            "or run with --synthetic."
+            "Expected UNSW-NB15_1.csv and NUSW-NB15_features.csv "
+            "(or UNSW-NB15_features.csv), or run with --synthetic."
         )
 
     features_df = pd.read_csv(features_file, encoding="ISO-8859-1")
