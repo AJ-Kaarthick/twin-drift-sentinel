@@ -8,9 +8,18 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from src.api.routes_benchmarks import (
+    DEFAULT_LATEST_JSON,
+    BenchmarkJobManager,
+)
+from src.api.routes_benchmarks import router as benchmarks_router
+from src.api.routes_stream import router as stream_router
+from src.api.routes_triage import router as triage_router
 from src.config import Settings, settings
+from src.runtime.replay_worker import ReplayWorker
 from src.runtime.store import SentinelStore
 
 
@@ -33,22 +42,43 @@ def _inspect_dataset(dataset_path: Path) -> tuple[bool, int]:
         return False, 0
 
 
-def create_app(app_settings: Settings | None = None) -> FastAPI:
+def create_app(
+    app_settings: Settings | None = None,
+    *,
+    benchmark_results_path: Path = DEFAULT_LATEST_JSON,
+) -> FastAPI:
     """Application factory enabling isolated settings during testing."""
     cfg = app_settings or settings
     store = SentinelStore(cfg.db_path)
+    worker = ReplayWorker(cfg, store)
+    benchmark_manager = BenchmarkJobManager(cfg, store)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         store.init_db()
+        worker.initialize()
         app.state.store = store
         app.state.settings = cfg
-        yield
+        app.state.worker = worker
+        app.state.benchmark_manager = benchmark_manager
+        app.state.benchmark_results_path = benchmark_results_path
+        try:
+            yield
+        finally:
+            worker.shutdown()
 
     application = FastAPI(
         title="Twin-Drift Sentinel API",
         version="0.1.0",
         lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     @application.get("/api/v1/health", response_model=HealthResponse)
@@ -61,6 +91,10 @@ def create_app(app_settings: Settings | None = None) -> FastAPI:
             dataset_rows=dataset_rows,
             db_ready=db_ready,
         )
+
+    application.include_router(stream_router, prefix="/api/v1")
+    application.include_router(triage_router, prefix="/api/v1")
+    application.include_router(benchmarks_router, prefix="/api/v1")
 
     return application
 

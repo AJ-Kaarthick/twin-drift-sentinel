@@ -135,6 +135,9 @@ class TwinHybridEngine:
         self._recent_neg: deque[int] = deque(maxlen=self.rolling_metric_window)
         self._recent_alerts: deque[int] = deque(maxlen=self.rolling_metric_window)
         self._recent_counts: deque[int] = deque(maxlen=self.rolling_metric_window)
+        self._recent_eval_batches: deque[tuple[np.ndarray, np.ndarray, np.ndarray]] = deque(
+            maxlen=10
+        )
         self._drift_events: deque[dict[str, Any]] = deque(maxlen=100)
 
         self._tick = 0
@@ -211,6 +214,7 @@ class TwinHybridEngine:
         self._recent_neg.clear()
         self._recent_alerts.clear()
         self._recent_counts.clear()
+        self._recent_eval_batches.clear()
         self._drift_events.clear()
 
         self._tick = 0
@@ -245,6 +249,19 @@ class TwinHybridEngine:
     def submit_label(self, item_id: str, label: TriageLabel) -> dict[str, Any]:
         """Submit an analyst triage label to the active learner."""
         return self._learner.submit_label(item_id, label)
+
+    def estimate_recent_fpr(self) -> float:
+        """Re-score recent evaluation batches using the current hybrid model (post-hoc only)."""
+        if not self._recent_eval_batches:
+            return 0.0
+        fp_total = 0
+        neg_total = 0
+        for meta_x, unsup_s, labels in self._recent_eval_batches:
+            scores = self._learner.score_hybrid(meta_x, unsup_s)
+            negatives = labels == 0
+            fp_total += int(np.sum((scores >= self.alert_threshold) & negatives))
+            neg_total += int(np.sum(negatives))
+        return float(fp_total / neg_total) if neg_total > 0 else 0.0
 
     def step_batch(self) -> TickResult:
         """Advance the chronological stream by one batch and return structured telemetry."""
@@ -372,6 +389,9 @@ class TwinHybridEngine:
         self._recent_neg.append(neg_count)
         self._recent_alerts.append(alert_count)
         self._recent_counts.append(len(df_batch))
+        self._recent_eval_batches.append(
+            (meta_features.copy(), topo_res.unsupervised_scores.copy(), eval_labels.copy())
+        )
 
         denom_neg = sum(self._recent_neg)
         rolling_fpr = float(sum(self._recent_fp) / denom_neg) if denom_neg > 0 else 0.0

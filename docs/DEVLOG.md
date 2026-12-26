@@ -56,3 +56,20 @@
   - `hybrid_active_1pct` (360 labels): PR-AUC `0.8940`, Overall FPR `0.0404`, Post-Drift FPR `0.0913`, F1 `0.8725`, Drift Delay `23` ticks.
   - Zero false drift alarms pre-injection across all ADWIN and KSWIN runs (`load_surge`: KSWIN delay `9`, ADWIN delay `23`; `covariate`: ADWIN delay `4`, KSWIN delay `9`).
   - Artifact saved to `benchmarks/results/latest.json` and persisted to `data/sentinel.db`.
+
+## Phase 3 — FastAPI Runtime, SSE Streaming Engine, and REST Contracts
+
+### Completed
+- Added `estimate_recent_fpr()` helper on `TwinHybridEngine` (post-hoc only, bounded `deque(maxlen=10)`) to measure real `fpr_before` / `fpr_after` on analyst label submissions.
+- Created strict Pydantic v2 schemas in `apps/api/src/schemas/`:
+  - `stream.py` (`StreamStartRequest` with `[100, 3000]` `speed_ms` clamping, `DriftInjectRequest`, `AlertSummary`, `TickTelemetry`, `DriftEventPayload`, `ModelUpdatePayload`, `StateSnapshotResponse`).
+  - `triage.py` (`FeatureDeviationSchema`, `TriageItemSchema`, `TriageLabelRecord`, `TriageQueueResponse`, `TriageLabelRequest`, `TriageLabelResponse`).
+  - `benchmarks.py` (`BenchmarkSummaryResponse`, `BenchmarkRunRequest`, `BenchmarkRunStatusResponse`).
+- Implemented `apps/api/src/runtime/replay_worker.py` (`ReplayWorker`): single dedicated daemon worker thread decoupling ML inference from FastAPI's event loop, bounded `deque(maxlen=250)` ring buffers, per-subscriber `asyncio.Queue(maxsize=64)` dropping oldest on backpressure, automatic SQLite persistence for drift events and triage labels, clean `reset()` preserving `benchmark_runs`.
+- Implemented routers in `apps/api/src/api/` (`routes_stream.py`, `routes_triage.py`, `routes_benchmarks.py` with non-blocking `BenchmarkJobManager`) and mounted them under `/api/v1` in `apps/api/src/main.py` with CORS for `localhost:5173` / `127.0.0.1:5173`.
+- Added `apps/api/tests/test_api.py` covering snapshot hydration, stream start/pause, responsive `/health`, drift injection, SSE `snapshot` + live `tick` frames, triage labeling + SQLite persistence + `404` on unknown IDs, benchmark summary/status, and `reset` preservation.
+
+### Verification
+- `ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests scripts benchmarks`: **All checks passed!**
+- `pytest -v apps/api/tests`: **19 passed in 10.08s**.
+- Live `TestClient` smoke test against real 40,000-row UNSW-NB15 dataset + `data/sentinel.db`: `/api/v1/health`, `/api/v1/state/snapshot`, and `/api/v1/benchmarks/summary` all returned `200 OK` with real metadata (`total_ticks=720`, `u_matrix_shape=[12, 12]`, `run_id=bench-20261226T113316Z`).
