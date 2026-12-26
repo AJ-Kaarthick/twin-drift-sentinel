@@ -91,6 +91,9 @@ class TwinHybridEngine:
         sampling_strategy: SamplingStrategy = "uncertainty",
         cooldown_ticks: int = 5,
         rolling_metric_window: int = 20,
+        enable_adaptation: bool = True,
+        exclude_features: list[str] | None = None,
+        include_only_features: list[str] | None = None,
         random_seed: int = 42,
     ) -> None:
         if dataset_path is None and dataframe is None:
@@ -110,10 +113,18 @@ class TwinHybridEngine:
         self.sampling_strategy: SamplingStrategy = sampling_strategy
         self.cooldown_ticks = int(cooldown_ticks)
         self.rolling_metric_window = int(rolling_metric_window)
+        self.enable_adaptation = bool(enable_adaptation)
+        self.exclude_features = list(exclude_features) if exclude_features else None
+        self.include_only_features = (
+            list(include_only_features) if include_only_features is not None else None
+        )
         self.random_seed = int(random_seed)
 
         self._df: pd.DataFrame | None = None
-        self._preprocessor = ChronologicalPreprocessor()
+        self._preprocessor = ChronologicalPreprocessor(
+            exclude_features=self.exclude_features,
+            include_only_features=self.include_only_features,
+        )
         self._twin = BehavioralTwin()
         self._topology = TopologyStage(
             dbscan_window_size=self.dbscan_window_size,
@@ -201,10 +212,15 @@ class TwinHybridEngine:
         self._df = df
 
         df_warmup = df.iloc[: self.warmup_rows]
-        self._preprocessor = ChronologicalPreprocessor().fit_warmup(df_warmup)
+        self._preprocessor = ChronologicalPreprocessor(
+            exclude_features=self.exclude_features,
+            include_only_features=self.include_only_features,
+        ).fit_warmup(df_warmup)
         warm_batch = self._preprocessor.transform_batch(df_warmup)
 
-        self._twin = BehavioralTwin().fit_warmup(warm_batch.context, warm_batch.telemetry)
+        self._twin = BehavioralTwin(
+            feature_names=self._preprocessor.telemetry_target_cols
+        ).fit_warmup(warm_batch.context, warm_batch.telemetry)
         warm_pred = self._twin.predict_and_residuals(warm_batch.context, warm_batch.telemetry)
         self._warmup_residual_mean = float(max(np.mean(warm_pred.residual_norms), 1e-6))
         warm_features = np.hstack([warm_batch.telemetry, warm_pred.residuals])
@@ -391,7 +407,9 @@ class TwinHybridEngine:
         adaptation_applied = False
         adaptation_skipped_reason: str | None = None
         if drift_update.drift_detected:
-            if len(self._normal_ctx_buf) >= self.min_normal_adapt_count:
+            if not self.enable_adaptation:
+                adaptation_skipped_reason = "adaptation_disabled"
+            elif len(self._normal_ctx_buf) >= self.min_normal_adapt_count:
                 ctx_arr = np.vstack(list(self._normal_ctx_buf))
                 tgt_arr = np.vstack(list(self._normal_tgt_buf))
                 feat_arr = np.vstack(list(self._normal_feat_buf))

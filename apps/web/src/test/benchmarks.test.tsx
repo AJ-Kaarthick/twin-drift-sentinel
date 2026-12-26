@@ -90,6 +90,42 @@ const SAMPLE_SUMMARY: BenchmarkSummaryResponse = {
       f1: 0.8725,
     },
   ],
+  matched_ablation: [
+    {
+      model: "iforest_active_1pct_raw",
+      seeds: 3,
+      pr_auc_mean: 0.88,
+      pr_auc_std: 0.01,
+      f1_mean: 0.82,
+      f1_std: 0.02,
+      overall_fpr_mean: 0.05,
+      overall_fpr_std: 0.005,
+      post_drift_fpr_mean: 0.08,
+      post_drift_fpr_std: 0.01,
+    },
+  ],
+  adaptation_ablation: [
+    {
+      mode: "adaptation_on",
+      enable_adaptation: true,
+      pr_auc: 0.6,
+      overall_fpr: 0.28,
+      post_drift_fpr: 0.31,
+      late_window_fpr: 0.29,
+    },
+  ],
+  no_injection_control: [
+    {
+      detector: "adwin",
+      control_alarm_ticks: [],
+      alarms_at_or_after_drift_tick: 0,
+      overall_fpr: 0.2,
+    },
+  ],
+  twin_warmup_r2: {
+    mean_r2: 0.62,
+    per_target: { dur: 0.55, sbytes: 0.69 },
+  },
   fpr_trajectory: [{ tick: 1, isolation_forest: 0.05, hybrid_active_1pct: 0.04 }],
 };
 
@@ -124,6 +160,10 @@ describe("BenchmarksTab", () => {
 
     expect(await screen.findByText(/bench-test-run/)).toBeInTheDocument();
     expect(screen.getByText(/Rolling False Positive Rate \(FPR\) Trajectory/i)).toBeInTheDocument();
+    expect(screen.getByText(/Matched 1% Active-Learning & TTL Shortcut Ablation/i)).toBeInTheDocument();
+    expect(screen.getByText("iforest_active_1pct_raw")).toBeInTheDocument();
+    expect(screen.getByText(/Behavioral Twin Warmup R²/i)).toBeInTheDocument();
+    expect(screen.getByText(/No-Injection Control/i)).toBeInTheDocument();
     expect(screen.getByText("hybrid_active_1pct")).toBeInTheDocument();
     expect(screen.getByText("isolation_forest")).toBeInTheDocument();
 

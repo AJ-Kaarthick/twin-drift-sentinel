@@ -156,3 +156,27 @@
 - **Regression & Fresh-Clone Tests**:
   - Added `apps/api/tests/conftest.py` so `pytest` passes on a fresh clone without `data/processed/unsw_stream.parquet`.
   - Added tests for unseen-attack escape hatch, queue-cap eviction, pure-attack adaptation guard, `ReplayWorker` pause/error/completion state machine, `selectedItemId` stability + key repeat, and `useSentinelStream` lifecycle.
+
+## Honest Benchmark & Ablation Upgrade
+
+### Completed
+- Added explicit `enable_adaptation: bool = True` to `TwinHybridEngine` and column-name `exclude_features` / `include_only_features` masks to `ChronologicalPreprocessor`, `TwinHybridEngine`, and `IsolationForestBaseline`.
+- Upgraded `benchmarks/run_benchmarks.py` with:
+  - **Matched 1% Active-Learning & TTL Shortcut Ablation** (3 seeds: `42, 43, 44`; mean ± std) comparing `hybrid_active_1pct`, `iforest_active_1pct_raw`, `hybrid_active_1pct_no_ttl`, `iforest_active_1pct_no_ttl`, and `iforest_active_1pct_ttl_only`.
+  - **Adaptation On vs. Off Ablation** (0 labels, `load_surge`, recording `late_window_fpr` over `t+20..t+100`).
+  - **No-Injection Control** (`adwin` & `kswin` on unperturbed stream).
+  - **Behavioral Twin Warmup OOS $R^2$** (`mean_r2` + `per_target`).
+  - Repo-relative `data_path` normalization (zero `/home/` paths in `benchmarks/results/latest.json`).
+- Routed runtime UI-triggered benchmark runs (`POST /api/v1/benchmarks/run`) to gitignored `data/runtime_benchmark.json` instead of overwriting `benchmarks/results/latest.json`.
+- Updated `apps/api/src/schemas/benchmarks.py`, `apps/web/src/types/api.ts`, and `apps/web/src/components/BenchmarksTab.tsx` (both Light & Dark themes) to surface the matched ablation table and 3-column diagnostics strip.
+
+### Verification (Real 40,000-row UNSW-NB15 Stream, Run `bench-20261226T193018Z`)
+- `ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests scripts benchmarks`: **All checks passed!**
+- `pytest -v apps/api/tests`: **24 passed in 20.18s (0 warnings)**.
+- `cd apps/web && npx tsc --noEmit && npm test -- --run && npm run build`: **0 errors, 5 test files / 10 tests passed, clean Vite build**.
+- `make benchmark` (9m49s, 4 workers):
+  - Behavioral Twin Warmup OOS $R^2$: **mean `0.6777`** (`sbytes: 0.7994`, `spkts: 0.7760`, `dpkts: 0.7656`, `dbytes: 0.7530`, `dload: 0.6722`, `rate: 0.6057`, `sload: 0.5443`, `dur: 0.5056`).
+  - Matched 1% & TTL Shortcut (3-seed mean F1): `iforest_active_1pct_ttl_only` **`0.9336 ± 0.0012`**, `iforest_active_1pct_raw` **`0.9067 ± 0.0040`**, `iforest_active_1pct_no_ttl` **`0.8607 ± 0.0083`**, `hybrid_active_1pct_no_ttl` **`0.7815 ± 0.0049`**, `hybrid_active_1pct` **`0.7532 ± 0.0034`**.
+  - Adaptation On vs. Off (`load_surge`, 0 labels): `adaptation_on` late-window FPR `0.2564` vs. `adaptation_off` `0.1672`.
+  - No-Injection Control: `adwin` `[314, 571]`, `kswin` `[134, 279, 467, 579, 654, 704]`.
+  - `grep -c "/home/" benchmarks/results/latest.json`: **`0`**.

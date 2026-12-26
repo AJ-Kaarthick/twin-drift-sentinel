@@ -215,6 +215,40 @@ export interface BudgetAblationRow {
   f1: number;
 }
 
+export interface MatchedAblationRow {
+  model: string;
+  seeds: number;
+  pr_auc_mean: number;
+  pr_auc_std: number;
+  f1_mean: number;
+  f1_std: number;
+  overall_fpr_mean: number;
+  overall_fpr_std: number;
+  post_drift_fpr_mean: number;
+  post_drift_fpr_std: number;
+}
+
+export interface AdaptationAblationRow {
+  mode: string;
+  enable_adaptation: boolean;
+  pr_auc: number;
+  overall_fpr: number;
+  post_drift_fpr: number;
+  late_window_fpr: number;
+}
+
+export interface NoInjectionControlRow {
+  detector: string;
+  control_alarm_ticks: number[];
+  alarms_at_or_after_drift_tick: number;
+  overall_fpr: number;
+}
+
+export interface TwinWarmupR2Schema {
+  mean_r2: number;
+  per_target: Record<string, number>;
+}
+
 export interface BenchmarkSummaryResponse {
   run_id: string;
   created_at: string;
@@ -223,6 +257,10 @@ export interface BenchmarkSummaryResponse {
   model_comparison: ModelComparisonRow[];
   drift_comparison: DriftComparisonRow[];
   budget_ablation: BudgetAblationRow[];
+  matched_ablation?: MatchedAblationRow[];
+  adaptation_ablation?: AdaptationAblationRow[];
+  no_injection_control?: NoInjectionControlRow[];
+  twin_warmup_r2?: TwinWarmupR2Schema | null;
   fpr_trajectory: Array<Record<string, number>>;
 }
 

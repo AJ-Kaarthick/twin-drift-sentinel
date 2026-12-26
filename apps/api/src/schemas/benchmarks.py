@@ -48,6 +48,40 @@ class BudgetAblationRow(BaseModel):
     f1: float
 
 
+class MatchedAblationRow(BaseModel):
+    model: str
+    seeds: int
+    pr_auc_mean: float
+    pr_auc_std: float
+    f1_mean: float
+    f1_std: float
+    overall_fpr_mean: float
+    overall_fpr_std: float
+    post_drift_fpr_mean: float
+    post_drift_fpr_std: float
+
+
+class AdaptationAblationRow(BaseModel):
+    mode: str
+    enable_adaptation: bool
+    pr_auc: float
+    overall_fpr: float
+    post_drift_fpr: float
+    late_window_fpr: float
+
+
+class NoInjectionControlRow(BaseModel):
+    detector: str
+    control_alarm_ticks: list[int]
+    alarms_at_or_after_drift_tick: int
+    overall_fpr: float
+
+
+class TwinWarmupR2Schema(BaseModel):
+    mean_r2: float
+    per_target: dict[str, float]
+
+
 class BenchmarkSummaryResponse(BaseModel):
     """Typed payload matching benchmarks/results/latest.json."""
 
@@ -58,6 +92,10 @@ class BenchmarkSummaryResponse(BaseModel):
     model_comparison: list[ModelComparisonRow]
     drift_comparison: list[DriftComparisonRow]
     budget_ablation: list[BudgetAblationRow]
+    matched_ablation: list[MatchedAblationRow] = Field(default_factory=list)
+    adaptation_ablation: list[AdaptationAblationRow] = Field(default_factory=list)
+    no_injection_control: list[NoInjectionControlRow] = Field(default_factory=list)
+    twin_warmup_r2: TwinWarmupR2Schema | None = None
     fpr_trajectory: list[dict[str, float | int]]
 
 

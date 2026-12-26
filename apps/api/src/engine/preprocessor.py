@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,16 @@ def assert_monotonic_stime(df: pd.DataFrame) -> None:
         raise ValueError("Dataset timestamps ('stime') are not monotonically non-decreasing.")
 
 
+def _filter_columns(
+    cols: tuple[str, ...],
+    exclude: set[str],
+    include_only: set[str] | None,
+) -> tuple[str, ...]:
+    if include_only is not None:
+        return tuple(c for c in cols if c in include_only and c not in exclude)
+    return tuple(c for c in cols if c not in exclude)
+
+
 @dataclass(frozen=True)
 class TransformedBatch:
     """Separated feature matrices produced from a chronological batch."""
@@ -37,7 +48,21 @@ class TransformedBatch:
 class ChronologicalPreprocessor:
     """Fits scalers/encoders exclusively on warmup rows to prevent temporal leakage."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        exclude_features: Sequence[str] | None = None,
+        include_only_features: Sequence[str] | None = None,
+    ) -> None:
+        exclude = set(exclude_features) if exclude_features else set()
+        include_only = set(include_only_features) if include_only_features is not None else None
+
+        self.context_categorical_cols = _filter_columns(
+            CONTEXT_CATEGORICAL_COLS, exclude, include_only
+        )
+        self.context_numeric_cols = _filter_columns(CONTEXT_NUMERIC_COLS, exclude, include_only)
+        self.telemetry_target_cols = _filter_columns(TELEMETRY_TARGET_COLS, exclude, include_only)
+
         self._cat_encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
         self._context_scaler = StandardScaler()
         self._telemetry_scaler = StandardScaler()
@@ -56,17 +81,20 @@ class ChronologicalPreprocessor:
         assert_monotonic_stime(df)
         return df
 
-    @staticmethod
-    def _extract_context_cat(df: pd.DataFrame) -> pd.DataFrame:
-        return df[list(CONTEXT_CATEGORICAL_COLS)].astype(str)
+    def _extract_context_cat(self, df: pd.DataFrame) -> pd.DataFrame | None:
+        if not self.context_categorical_cols:
+            return None
+        return df[list(self.context_categorical_cols)].astype(str)
 
-    @staticmethod
-    def _extract_context_num(df: pd.DataFrame) -> np.ndarray:
-        return df[list(CONTEXT_NUMERIC_COLS)].to_numpy(dtype=np.float64)
+    def _extract_context_num(self, df: pd.DataFrame) -> np.ndarray | None:
+        if not self.context_numeric_cols:
+            return None
+        return df[list(self.context_numeric_cols)].to_numpy(dtype=np.float64)
 
-    @staticmethod
-    def _extract_telemetry(df: pd.DataFrame) -> np.ndarray:
-        raw = df[list(TELEMETRY_TARGET_COLS)].to_numpy(dtype=np.float64)
+    def _extract_telemetry(self, df: pd.DataFrame) -> np.ndarray | None:
+        if not self.telemetry_target_cols:
+            return None
+        raw = df[list(self.telemetry_target_cols)].to_numpy(dtype=np.float64)
         return np.log1p(np.clip(raw, 0.0, None))
 
     def fit_warmup(self, df_warmup: pd.DataFrame) -> ChronologicalPreprocessor:
@@ -79,14 +107,24 @@ class ChronologicalPreprocessor:
         ctx_num = self._extract_context_num(df_warmup)
         telemetry = self._extract_telemetry(df_warmup)
 
-        self._cat_encoder.fit(cat_frame)
-        self._context_scaler.fit(ctx_num)
-        self._telemetry_scaler.fit(telemetry)
+        if cat_frame is not None:
+            self._cat_encoder.fit(cat_frame)
+        if ctx_num is not None:
+            self._context_scaler.fit(ctx_num)
+            self.context_mean_ = self._context_scaler.mean_.copy()
+            self.context_scale_ = self._context_scaler.scale_.copy()
+        else:
+            self.context_mean_ = np.empty(0, dtype=np.float64)
+            self.context_scale_ = np.empty(0, dtype=np.float64)
 
-        self.context_mean_ = self._context_scaler.mean_.copy()
-        self.context_scale_ = self._context_scaler.scale_.copy()
-        self.mean_ = self._telemetry_scaler.mean_.copy()
-        self.scale_ = self._telemetry_scaler.scale_.copy()
+        if telemetry is not None:
+            self._telemetry_scaler.fit(telemetry)
+            self.mean_ = self._telemetry_scaler.mean_.copy()
+            self.scale_ = self._telemetry_scaler.scale_.copy()
+        else:
+            self.mean_ = np.empty(0, dtype=np.float64)
+            self.scale_ = np.empty(0, dtype=np.float64)
+
         self._fitted = True
         return self
 
@@ -96,11 +134,25 @@ class ChronologicalPreprocessor:
             raise RuntimeError("ChronologicalPreprocessor must be fit with fit_warmup() first.")
         assert_monotonic_stime(df_batch)
 
-        cat_encoded = self._cat_encoder.transform(self._extract_context_cat(df_batch))
-        ctx_scaled = self._context_scaler.transform(self._extract_context_num(df_batch))
-        context = np.hstack([ctx_scaled, cat_encoded]).astype(np.float64, copy=False)
-        telemetry = self._telemetry_scaler.transform(self._extract_telemetry(df_batch)).astype(
-            np.float64, copy=False
-        )
+        n_rows = len(df_batch)
+        ctx_parts: list[np.ndarray] = []
+        ctx_num = self._extract_context_num(df_batch)
+        if ctx_num is not None:
+            ctx_parts.append(self._context_scaler.transform(ctx_num))
+        cat_frame = self._extract_context_cat(df_batch)
+        if cat_frame is not None:
+            ctx_parts.append(self._cat_encoder.transform(cat_frame))
+
+        if ctx_parts:
+            context = np.hstack(ctx_parts).astype(np.float64, copy=False)
+        else:
+            context = np.empty((n_rows, 0), dtype=np.float64)
+
+        tel_raw = self._extract_telemetry(df_batch)
+        if tel_raw is not None:
+            telemetry = self._telemetry_scaler.transform(tel_raw).astype(np.float64, copy=False)
+        else:
+            telemetry = np.empty((n_rows, 0), dtype=np.float64)
+
         stime = df_batch["stime"].to_numpy(dtype=np.float64, copy=True)
         return TransformedBatch(context=context, telemetry=telemetry, stime=stime)

@@ -22,6 +22,7 @@ from src.schemas.benchmarks import (
 router = APIRouter(tags=["benchmarks"])
 
 DEFAULT_LATEST_JSON = REPO_ROOT / "benchmarks" / "results" / "latest.json"
+RUNTIME_BENCHMARK_JSON = REPO_ROOT / "data" / "runtime_benchmark.json"
 
 
 class BenchmarkJobManager:
@@ -83,7 +84,7 @@ class BenchmarkJobManager:
 
             run_benchmark_suite(
                 data_path=self._settings.dataset_path,
-                output_path=DEFAULT_LATEST_JSON,
+                output_path=RUNTIME_BENCHMARK_JSON,
                 warmup_rows=self._settings.warmup_rows,
                 batch_size=self._settings.batch_size,
                 drift_tick=drift_tick,

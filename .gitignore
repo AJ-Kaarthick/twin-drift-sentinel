@@ -39,6 +39,8 @@ Thumbs.db
 *.db
 *.db-wal
 *.db-shm
+data/runtime_benchmark.json
+data/*.json
 
 # Keep placeholder files
 !benchmarks/results/.gitkeep

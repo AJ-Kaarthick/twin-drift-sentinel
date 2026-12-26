@@ -125,12 +125,18 @@ def test_run_benchmark_suite_end_to_end_schema(tmp_path: Path) -> None:
     )
 
     assert out_path.is_file()
-    loaded = json.loads(out_path.read_text(encoding="utf-8"))
+    raw_text = out_path.read_text(encoding="utf-8")
+    assert "/home/" not in raw_text
+    loaded = json.loads(raw_text)
     for key in (
         "dataset_profile",
         "model_comparison",
         "drift_comparison",
         "budget_ablation",
+        "matched_ablation",
+        "adaptation_ablation",
+        "no_injection_control",
+        "twin_warmup_r2",
         "fpr_trajectory",
     ):
         assert key in loaded
@@ -139,4 +145,16 @@ def test_run_benchmark_suite_end_to_end_schema(tmp_path: Path) -> None:
     assert len(loaded["model_comparison"]) == 4
     assert len(loaded["drift_comparison"]) == 4
     assert len(loaded["budget_ablation"]) == 6
+    assert len(loaded["matched_ablation"]) == 5
+    assert len(loaded["adaptation_ablation"]) == 2
+    assert len(loaded["no_injection_control"]) == 2
+    assert "mean_r2" in loaded["twin_warmup_r2"]
     assert len(loaded["fpr_trajectory"]) >= 2
+
+
+def test_routes_benchmarks_writes_to_runtime_file_not_latest_json() -> None:
+    from src.api.routes_benchmarks import DEFAULT_LATEST_JSON, RUNTIME_BENCHMARK_JSON
+
+    assert RUNTIME_BENCHMARK_JSON != DEFAULT_LATEST_JSON
+    assert RUNTIME_BENCHMARK_JSON.name == "runtime_benchmark.json"
+    assert RUNTIME_BENCHMARK_JSON.parent.name == "data"

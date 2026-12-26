@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
 from sklearn.cluster import DBSCAN
@@ -20,26 +22,42 @@ class IsolationForestBaseline:
         *,
         n_estimators: int = 100,
         contamination: str | float = "auto",
+        exclude_features: Sequence[str] | None = None,
+        include_only_features: Sequence[str] | None = None,
         random_state: int = 42,
     ) -> None:
         self.n_estimators = int(n_estimators)
         self.contamination = contamination
+        self.exclude_features = list(exclude_features) if exclude_features else None
+        self.include_only_features = (
+            list(include_only_features) if include_only_features is not None else None
+        )
         self.random_state = int(random_state)
 
-        self._preprocessor = ChronologicalPreprocessor()
+        self._preprocessor = ChronologicalPreprocessor(
+            exclude_features=self.exclude_features,
+            include_only_features=self.include_only_features,
+        )
         self._model: IsolationForest | None = None
         self._raw_low: float = 0.0
         self._raw_high: float = 1.0
         self._fitted = False
 
-    def _featurize(self, df: pd.DataFrame) -> np.ndarray:
+    def featurize_batch(self, df: pd.DataFrame) -> np.ndarray:
+        """Transform a chronological batch using warmup-fitted preprocessor only."""
         batch = self._preprocessor.transform_batch(df)
-        return np.hstack([batch.context, batch.telemetry]).astype(np.float64, copy=False)
+        parts = [p for p in (batch.context, batch.telemetry) if p.shape[1] > 0]
+        if not parts:
+            raise ValueError("Feature selection produced zero columns for IsolationForestBaseline.")
+        return np.hstack(parts).astype(np.float64, copy=False)
 
     def fit_warmup(self, df_warmup: pd.DataFrame) -> IsolationForestBaseline:
         """Fit preprocessor, IsolationForest, and score scaler strictly on warmup."""
-        self._preprocessor = ChronologicalPreprocessor().fit_warmup(df_warmup)
-        x_warm = self._featurize(df_warmup)
+        self._preprocessor = ChronologicalPreprocessor(
+            exclude_features=self.exclude_features,
+            include_only_features=self.include_only_features,
+        ).fit_warmup(df_warmup)
+        x_warm = self.featurize_batch(df_warmup)
 
         self._model = IsolationForest(
             n_estimators=self.n_estimators,
@@ -58,14 +76,17 @@ class IsolationForestBaseline:
         self._fitted = True
         return self
 
-    def score_batch(self, df_batch: pd.DataFrame) -> np.ndarray:
-        """Score an incoming chronological batch without updating any model state."""
+    def score_matrix(self, x_batch: np.ndarray) -> np.ndarray:
+        """Score an already-featurized batch without updating any model state."""
         if not self._fitted or self._model is None:
             raise RuntimeError("IsolationForestBaseline must be fit with fit_warmup() first.")
-        x_batch = self._featurize(df_batch)
         raw_scores = -self._model.decision_function(x_batch)
         norm = (raw_scores - self._raw_low) / (self._raw_high - self._raw_low)
         return np.clip(norm, 0.0, 1.0).astype(np.float64)
+
+    def score_batch(self, df_batch: pd.DataFrame) -> np.ndarray:
+        """Score an incoming chronological batch without updating any model state."""
+        return self.score_matrix(self.featurize_batch(df_batch))
 
 
 class StaticDBSCANBaseline:
@@ -76,10 +97,12 @@ class StaticDBSCANBaseline:
         *,
         max_pca_components: int = 8,
         min_samples: int = 5,
+        calibration_window_size: int = 500,
         random_state: int = 42,
     ) -> None:
         self.max_pca_components = int(max_pca_components)
         self.min_samples = int(min_samples)
+        self.calibration_window_size = int(calibration_window_size)
         self.random_state = int(random_state)
 
         self._preprocessor = ChronologicalPreprocessor()
@@ -98,9 +121,10 @@ class StaticDBSCANBaseline:
         n_samples = pca_warmup.shape[0]
         if n_samples <= self.min_samples:
             return 1.5
-        if n_samples > 1000:
+        cal_size = min(n_samples, self.calibration_window_size)
+        if n_samples > cal_size:
             rng = np.random.default_rng(self.random_state)
-            idx = rng.choice(n_samples, size=1000, replace=False)
+            idx = rng.choice(n_samples, size=cal_size, replace=False)
             sample = pca_warmup[idx]
         else:
             sample = pca_warmup

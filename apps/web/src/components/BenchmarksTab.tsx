@@ -736,6 +736,168 @@ export function BenchmarksTab() {
               </table>
             </div>
           </div>
+
+          {/* Matched 1% Active-Learning & TTL Shortcut Ablation (3-Seed Mean ± Std) */}
+          {summary.matched_ablation && summary.matched_ablation.length > 0 && (
+            <div className="porcelain-card overflow-x-auto p-5">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+                    Matched 1% Active-Learning &amp; TTL Shortcut Ablation (3-Seed Mean ± Std)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    Fair apples-to-apples comparison giving IsolationForest the exact same 1%
+                    uncertainty ActiveLearner and testing reliance on TTL features (sttl, dttl,
+                    ct_state_ttl)
+                  </p>
+                </div>
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--ink-secondary)]">
+                  seeds: 42, 43, 44
+                </span>
+              </div>
+              <table className="w-full text-left font-mono text-xs tabular-nums">
+                <thead className="border-b border-[var(--border-input)] text-[10px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                  <tr>
+                    <th className="py-2.5 pr-3">Model</th>
+                    <th className="py-2.5 px-3 text-right">PR-AUC (mean ± std)</th>
+                    <th className="py-2.5 px-3 text-right">F1 (mean ± std)</th>
+                    <th className="py-2.5 px-3 text-right">Overall FPR</th>
+                    <th className="py-2.5 pl-3 text-right">Post-Drift FPR</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)] text-[var(--ink-primary)]">
+                  {summary.matched_ablation.map((row) => (
+                    <tr
+                      key={row.model}
+                      className={
+                        row.model === "hybrid_active_1pct"
+                          ? "bg-[var(--accent-indigo-soft)] text-[var(--ink-primary)]"
+                          : "hover:bg-[var(--bg-surface-hover)]"
+                      }
+                    >
+                      <td className="py-2.5 pr-3 font-medium">{row.model}</td>
+                      <td className="py-2.5 px-3 text-right">
+                        {row.pr_auc_mean.toFixed(4)} ± {row.pr_auc_std.toFixed(4)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold">
+                        {row.f1_mean.toFixed(4)} ± {row.f1_std.toFixed(4)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        {row.overall_fpr_mean.toFixed(4)} ± {row.overall_fpr_std.toFixed(4)}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right">
+                        {row.post_drift_fpr_mean.toFixed(4)} ± {row.post_drift_fpr_std.toFixed(4)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* 3-Column Honest Diagnostics Strip */}
+          {(summary.twin_warmup_r2 ||
+            (summary.adaptation_ablation && summary.adaptation_ablation.length > 0) ||
+            (summary.no_injection_control && summary.no_injection_control.length > 0)) && (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+              {/* 1. Behavioral Twin Warmup R² */}
+              {summary.twin_warmup_r2 && (
+                <div className="porcelain-card p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                      Behavioral Twin Warmup R²
+                    </h3>
+                    <span className="font-mono text-sm font-semibold tabular-nums text-[var(--accent-indigo)]">
+                      mean {summary.twin_warmup_r2.mean_r2.toFixed(4)}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px] tabular-nums">
+                    {Object.entries(summary.twin_warmup_r2.per_target).map(([feat, val]) => (
+                      <div
+                        key={feat}
+                        className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-1"
+                      >
+                        <span className="text-[var(--ink-secondary)]">{feat}</span>
+                        <span className="font-medium text-[var(--ink-primary)]">
+                          {val.toFixed(3)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Drift Adaptation (On vs. Off) */}
+              {summary.adaptation_ablation && summary.adaptation_ablation.length > 0 && (
+                <div className="porcelain-card p-5">
+                  <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                    Drift Adaptation (On vs. Off)
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    0 labels · load_surge · late window = t+20..t+100
+                  </p>
+                  <div className="mt-3 space-y-2 font-mono text-[11px] tabular-nums">
+                    {summary.adaptation_ablation.map((row) => (
+                      <div
+                        key={row.mode}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[var(--ink-primary)]">
+                            {row.enable_adaptation ? "Adaptation ON" : "Adaptation OFF"}
+                          </span>
+                          <span className="text-[var(--accent-brass-ink)]">
+                            late FPR {(row.late_window_fpr * 100).toFixed(2)}%
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
+                          PR-AUC {row.pr_auc.toFixed(4)} · overall FPR{" "}
+                          {(row.overall_fpr * 100).toFixed(2)}% · post-drift{" "}
+                          {(row.post_drift_fpr * 100).toFixed(2)}%
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. No-Injection Control */}
+              {summary.no_injection_control && summary.no_injection_control.length > 0 && (
+                <div className="porcelain-card p-5">
+                  <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-secondary)]">
+                    No-Injection Control
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    Unperturbed stream alarms (0 labels, seed 42)
+                  </p>
+                  <div className="mt-3 space-y-2 font-mono text-[11px] tabular-nums">
+                    {summary.no_injection_control.map((row) => (
+                      <div
+                        key={row.detector}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold uppercase text-[var(--accent-indigo)]">
+                            {row.detector}
+                          </span>
+                          <span className="text-[var(--ink-primary)]">
+                            {row.alarms_at_or_after_drift_tick} alarms ≥ drift tick
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-[var(--ink-muted)]">
+                          ticks:{" "}
+                          {row.control_alarm_ticks.length > 0
+                            ? row.control_alarm_ticks.join(", ")
+                            : "none"}{" "}
+                          · FPR {(row.overall_fpr * 100).toFixed(2)}%
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </>
       ) : null}
     </div>
