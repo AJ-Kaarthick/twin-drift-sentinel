@@ -1,0 +1,129 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TriageQueueTab } from "../components/TriageQueueTab";
+import { ApiError, sentinelApi } from "../lib/api";
+import { useSentinelStore } from "../store/useSentinelStore";
+import type { TriageQueueResponse } from "../types/api";
+
+vi.mock("../lib/api", async () => {
+  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  return {
+    ...actual,
+    sentinelApi: {
+      ...actual.sentinelApi,
+      getTriageQueue: vi.fn(),
+      submitTriageLabel: vi.fn(),
+    },
+  };
+});
+
+const mockedApi = vi.mocked(sentinelApi);
+
+const INITIAL_QUEUE: TriageQueueResponse = {
+  pending: [
+    {
+      id: "t10-f4499",
+      tick: 10,
+      flow_index: 4499,
+      uncertainty: 0.94,
+      unsupervised_score: 0.53,
+      hybrid_score: 0.53,
+      residual_norm: 3.12,
+      dbscan_outlier: true,
+      bmu: [4, 8],
+      attack_cat: "Normal",
+      top_deviations: [
+        { feature: "sbytes", residual: 2.85 },
+        { feature: "rate", residual: -1.1 },
+      ],
+    },
+  ],
+  history: [],
+  labeled_count: 9,
+  budget_ratio: 0.01,
+  budget_used_pct: 90,
+  rf_version: 0,
+  rf_active: false,
+};
+
+describe("TriageQueueTab", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useSentinelStore.setState({
+      triagePending: [],
+      triageHistory: [],
+      labeledCount: 0,
+      lastModelUpdate: null,
+      rfVersion: 0,
+      rfActive: false,
+    });
+  });
+
+  it("renders feature deviations and submits verdict updating impact banner", async () => {
+    mockedApi.getTriageQueue
+      .mockResolvedValueOnce(INITIAL_QUEUE)
+      .mockResolvedValueOnce({
+        ...INITIAL_QUEUE,
+        pending: [],
+        labeled_count: 10,
+        rf_version: 1,
+        rf_active: true,
+        history: [
+          {
+            id: "t10-f4499",
+            tick: 10,
+            flow_index: 4499,
+            label: "normal",
+            uncertainty: 0.94,
+            unsupervised_score: 0.53,
+            fpr_before: 0.12,
+            fpr_after: 0.06,
+            created_at: "2026-12-26T12:00:00Z",
+          },
+        ],
+      });
+    mockedApi.submitTriageLabel.mockResolvedValueOnce({
+      item_id: "t10-f4499",
+      label: "normal",
+      rf_version: 1,
+      rf_active: true,
+      labeled_count: 10,
+      fpr_before: 0.12,
+      fpr_after: 0.06,
+    });
+
+    const user = userEvent.setup();
+    render(<TriageQueueTab />);
+
+    expect(await screen.findByText("t10-f4499")).toBeInTheDocument();
+    expect(screen.getByText("sbytes")).toBeInTheDocument();
+    expect(screen.getByText("+2.85")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Mark Normal/i }));
+
+    await waitFor(() => {
+      expect(mockedApi.submitTriageLabel).toHaveBeenCalledWith("t10-f4499", {
+        label: "normal",
+      });
+    });
+    expect(await screen.findByText("12.00%")).toBeInTheDocument();
+    expect(screen.getByText("6.00%")).toBeInTheDocument();
+  });
+
+  it("handles 404 gracefully when an item was already labeled", async () => {
+    mockedApi.getTriageQueue.mockResolvedValueOnce(INITIAL_QUEUE);
+    mockedApi.submitTriageLabel.mockRejectedValueOnce(new ApiError(404, "Not found"));
+
+    const user = userEvent.setup();
+    render(<TriageQueueTab />);
+
+    expect(await screen.findByText("t10-f4499")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Confirm Attack/i }));
+
+    expect(
+      await screen.findByText(/no longer in the queue/i),
+    ).toBeInTheDocument();
+  });
+});

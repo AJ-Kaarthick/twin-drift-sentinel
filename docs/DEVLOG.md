@@ -73,3 +73,21 @@
 - `ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests scripts benchmarks`: **All checks passed!**
 - `pytest -v apps/api/tests`: **19 passed in 10.08s**.
 - Live `TestClient` smoke test against real 40,000-row UNSW-NB15 dataset + `data/sentinel.db`: `/api/v1/health`, `/api/v1/state/snapshot`, and `/api/v1/benchmarks/summary` all returned `200 OK` with real metadata (`total_ticks=720`, `u_matrix_shape=[12, 12]`, `run_id=bench-20261226T113316Z`).
+
+## Phase 4 — React + TypeScript + Apache ECharts Observability Frontend (`apps/web/`)
+
+### Completed
+- Matched all backend Pydantic v2 contracts verbatim in `apps/web/src/types/api.ts` and built typed REST client `apps/web/src/lib/api.ts` (supports Vite dev proxy `/api` and optional `VITE_API_BASE_URL`).
+- Registered selective `echarts/core` modules with the Canvas renderer in `apps/web/src/lib/echarts.ts` and split `echarts` & `vendor` manual chunks in `apps/web/vite.config.ts`.
+- Built Zustand store `apps/web/src/store/useSentinelStore.ts` with strictly bounded `250`-point rolling buffers and pure event reducers, plus single shared app-shell SSE hook `apps/web/src/hooks/useSentinelStream.ts` (`snapshot`, `tick`, `drift_alert`, `triage_enqueued`, `model_updated`, auto-reconnect, clean unmount).
+- Built UI shell and all 3 tabs (zero per-tick ECharts animation, `renderer: "canvas"`):
+  - `HeaderBar.tsx`: live connection/engine badge, Start/Pause/Reset, speed slider `[100, 3000]` ms, `Inject Traffic Drift` popover (`mode`, `magnitude`, `duration_ticks`), navigation tabs with pending triage badge.
+  - `LiveMonitorTab.tsx` + `DriftStreamChart.tsx` + `SomTopologyHeatmap.tsx`: 6-KPI strip, 250-tick residual/anomaly line chart with vertical drift `markLine` markers, interactive `12x12` U-Matrix heatmap with cell BMU hit labels & tooltips, scrollable event/alert feed.
+  - `TriageQueueTab.tsx`: live FPR impact banner (`fpr_before` → `fpr_after`), pending cards with signed `FeatureDeviation` bar charts, one-click `Confirm Attack` / `Mark Normal` with loading states & `404` handling, verdict history log.
+  - `BenchmarksTab.tsx`: model comparison bar chart, budget ablation F1 curve, full metrics table with highlighted F1 winner row, drift detector & ablation tables, `Re-run Benchmarks` button handling `409 Conflict` & polling `/benchmarks/status`.
+- Added Vitest + React Testing Library suite (`store.test.ts`, `triage.test.tsx`, `benchmarks.test.tsx`).
+
+### Verification
+- `cd apps/web && npx tsc --noEmit`: **0 errors**.
+- `cd apps/web && npm test -- --run`: **3 test files, 6 tests passed in 2.47s**.
+- `cd apps/web && npm run build`: **built in 6.48s** (`index.js` 48.68 kB, `vendor.js` 150.59 kB, `echarts.js` 564.01 kB, `index.css` 30.68 kB).
