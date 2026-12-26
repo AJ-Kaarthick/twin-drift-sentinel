@@ -34,3 +34,25 @@
 - `pytest -v -s apps/api/tests`: **14 passed in 5.49s**
 - Performance smoke test (110 ticks, 50-row batches): **median 11.31 ms/tick**, **p95 12.87 ms/tick**, **peak RSS 327.8 MB**.
 - Verified zero `fastapi` imports inside `apps/api/src/engine/`.
+
+## Phase 2 — Offline Benchmark & Ablation Harness (`benchmarks/`)
+
+### Completed
+- Implemented static warmup-only baselines in `benchmarks/baselines.py`:
+  - `IsolationForestBaseline` (100 trees, warmup-only quantile score scaling to `[0, 1]`).
+  - `StaticDBSCANBaseline` (warmup PCA + 90th-percentile 5-NN `eps` calibration + static nearest-core distance normalized by `eps`).
+- Implemented evaluation metrics in `benchmarks/metrics.py` (`compute_pr_auc`, `compute_fpr`, `compute_precision_recall_f1`, `compute_post_drift_fpr`, `compute_drift_detection_delay`).
+- Implemented reproducible CLI `benchmarks/run_benchmarks.py` with honest budgeted analyst labeling, live progress logging, optional `--workers` parallelism (`ProcessPoolExecutor`), JSON export (`benchmarks/results/latest.json`), and SQLite persistence (`--persist-db`).
+- Added `benchmark` target to `Makefile` and updated `test-api` ruff path to include `benchmarks`.
+- Added `apps/api/tests/test_benchmarks.py` verifying anti-leakage on static baselines, metric edge cases, and end-to-end JSON schema.
+
+### Verification (Real 40,000-row UNSW-NB15 Stream, Run `bench-20261226T113316Z`)
+- `ruff check --config apps/api/pyproject.toml apps/api/src apps/api/tests scripts benchmarks`: **All checks passed!**
+- `pytest -v apps/api/tests`: **17 passed in 7.79s**.
+- `make benchmark` (3m40s, 4 workers):
+  - `isolation_forest`: PR-AUC `0.8496`, Overall FPR `0.1006`, Post-Drift FPR `0.0924`, F1 `0.7669`.
+  - `static_dbscan`: PR-AUC `0.6932`, Overall FPR `0.0707`, Post-Drift FPR `0.3147`, F1 `0.6988`.
+  - `hybrid_unsupervised` (0 labels): PR-AUC `0.6035`, Overall FPR `0.2796`, Post-Drift FPR `0.3147`, F1 `0.5377`, Drift Delay `23` ticks.
+  - `hybrid_active_1pct` (360 labels): PR-AUC `0.8940`, Overall FPR `0.0404`, Post-Drift FPR `0.0913`, F1 `0.8725`, Drift Delay `23` ticks.
+  - Zero false drift alarms pre-injection across all ADWIN and KSWIN runs (`load_surge`: KSWIN delay `9`, ADWIN delay `23`; `covariate`: ADWIN delay `4`, KSWIN delay `9`).
+  - Artifact saved to `benchmarks/results/latest.json` and persisted to `data/sentinel.db`.
